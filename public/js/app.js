@@ -1,0 +1,1191 @@
+'use strict';
+
+(function () {
+  const {
+    TOWN_CONFIG,
+    HOUSE_INTERIOR,
+    WALLPAPER_MAP,
+    ROOF_PALETTE,
+    HAIR_COLORS,
+    SHIRT_COLORS,
+    ACCESSORIES
+  } = window.MasilWorld;
+
+  const TOKEN_KEY = 'masil_auth_token_v1';
+  const SERVER_URL_KEY = 'masil_server_url_v1';
+
+  // DOM 요소
+  const modeBadge = document.getElementById('modeBadge');
+  const authScreen = document.getElementById('authScreen');
+  const gameScreen = document.getElementById('gameScreen');
+  const tabLogin = document.getElementById('tabLogin');
+  const tabRegister = document.getElementById('tabRegister');
+  const registerFields = document.getElementById('registerFields');
+  const authForm = document.getElementById('authForm');
+  const authIdInput = document.getElementById('authId');
+  const authPwInput = document.getElementById('authPassword');
+  const authNickInput = document.getElementById('authNickname');
+  const authSubmitBtn = document.getElementById('authSubmitBtn');
+  const authErrorEl = document.getElementById('authError');
+  const avatarPreviewCanvas = document.getElementById('avatarPreviewCanvas');
+
+  const worldCanvas = document.getElementById('worldCanvas');
+  const locationTitle = document.getElementById('locationTitle');
+  const locationSub = document.getElementById('locationSub');
+  const onlineCountEl = document.getElementById('onlineCount');
+  const btnNeighbors = document.getElementById('btnNeighbors');
+  const btnProfile = document.getElementById('btnProfile');
+  const btnLogout = document.getElementById('btnLogout');
+  const btnExitHouse = document.getElementById('btnExitHouse');
+  const btnGoHome = document.getElementById('btnGoHome');
+  const btnHouseSettings = document.getElementById('btnHouseSettings');
+  const btnContextAction = document.getElementById('btnContextAction');
+  const toastStack = document.getElementById('toastStack');
+  const chatLog = document.getElementById('chatLog');
+  const chatForm = document.getElementById('chatForm');
+  const chatInput = document.getElementById('chatInput');
+  const btnToggleChat = document.getElementById('btnToggleChat');
+  const modalBackdrop = document.getElementById('modalBackdrop');
+  const modalSheet = document.getElementById('modalSheet');
+
+  // 앱 상태
+  const state = {
+    mode: 'detecting', // 'server' | 'standalone'
+    serverBase: '',
+    authMode: 'login',
+    draftAvatar: {
+      skin: '#f6d1b8',
+      hair: HAIR_COLORS[0],
+      shirt: SHIRT_COLORS[0],
+      pants: '#3a4a63',
+      accessory: 'none'
+    },
+    token: null,
+    user: null,
+    socket: null,
+    roomId: null,
+    houseMeta: null,
+    houses: [],
+    onlineUsers: [],
+    players: new Map(),
+    moveTarget: null,
+    selectedPlayerId: null,
+    activeAction: null,
+    activeRps: null,
+    lastEmitAt: 0,
+    animTick: 0,
+    loopRunning: false
+  };
+
+  const joystick = window.MasilJoystick.createController(
+    document.getElementById('joystickZone'),
+    document.getElementById('joystickKnob')
+  );
+  const renderer = window.MasilRenderer.createRenderer(worldCanvas);
+
+  // ===== 유틸리티 =====
+  function escapeHtml(text) {
+    return String(text || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function showToast(message, durationMs) {
+    const el = document.createElement('div');
+    el.className = 'toast';
+    el.textContent = message;
+    toastStack.appendChild(el);
+    setTimeout(() => {
+      if (el.parentNode) el.parentNode.removeChild(el);
+    }, durationMs || 3200);
+  }
+
+  function showPromptToast(message, onAccept, onDecline) {
+    const el = document.createElement('div');
+    el.className = 'toast toast-prompt';
+    el.innerHTML = `
+      <div>${escapeHtml(message)}</div>
+      <div class="toast-prompt-actions">
+        <button class="btn btn-primary btn-sm" data-act="yes" type="button">수락</button>
+        <button class="btn btn-ghost btn-sm" data-act="no" type="button">거절</button>
+      </div>
+    `;
+    const remove = () => {
+      if (el.parentNode) el.parentNode.removeChild(el);
+    };
+    el.querySelector('[data-act="yes"]').addEventListener('click', () => {
+      remove();
+      onAccept();
+    });
+    el.querySelector('[data-act="no"]').addEventListener('click', () => {
+      remove();
+      if (onDecline) onDecline();
+    });
+    toastStack.appendChild(el);
+    setTimeout(remove, 15000);
+  }
+
+  function openModal(html) {
+    modalSheet.innerHTML = html;
+    modalBackdrop.classList.remove('hidden');
+    const closeBtn = modalSheet.querySelector('[data-close-modal]');
+    if (closeBtn) closeBtn.addEventListener('click', closeModal);
+  }
+
+  function closeModal() {
+    modalBackdrop.classList.add('hidden');
+    modalSheet.innerHTML = '';
+  }
+
+  modalBackdrop.addEventListener('click', (e) => {
+    if (e.target === modalBackdrop) closeModal();
+  });
+
+  // ===== 회원가입 아바타 미리보기 =====
+  function renderAuthAvatarPreview() {
+    const ctx = avatarPreviewCanvas.getContext('2d');
+    ctx.clearRect(0, 0, 128, 128);
+    window.MasilRenderer.drawAvatarSprite(ctx, 64, 86, state.draftAvatar, { scale: 1.75 });
+  }
+
+  function initAuthSwatches() {
+    const hairRow = document.getElementById('swatchHair');
+    HAIR_COLORS.forEach((color) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'swatch-btn' + (state.draftAvatar.hair === color ? ' active' : '');
+      btn.style.background = color;
+      btn.addEventListener('click', () => {
+        state.draftAvatar.hair = color;
+        hairRow.querySelectorAll('.swatch-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        renderAuthAvatarPreview();
+      });
+      hairRow.appendChild(btn);
+    });
+
+    const shirtRow = document.getElementById('swatchShirt');
+    SHIRT_COLORS.forEach((color) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'swatch-btn' + (state.draftAvatar.shirt === color ? ' active' : '');
+      btn.style.background = color;
+      btn.addEventListener('click', () => {
+        state.draftAvatar.shirt = color;
+        shirtRow.querySelectorAll('.swatch-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        renderAuthAvatarPreview();
+      });
+      shirtRow.appendChild(btn);
+    });
+
+    const accRow = document.getElementById('swatchAcc');
+    ACCESSORIES.forEach((acc) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'acc-btn' + (state.draftAvatar.accessory === acc.id ? ' active' : '');
+      btn.textContent = acc.label;
+      btn.addEventListener('click', () => {
+        state.draftAvatar.accessory = acc.id;
+        accRow.querySelectorAll('.acc-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        renderAuthAvatarPreview();
+      });
+      accRow.appendChild(btn);
+    });
+
+    renderAuthAvatarPreview();
+  }
+
+  function setAuthMode(mode) {
+    state.authMode = mode;
+    authErrorEl.textContent = '';
+    tabLogin.classList.toggle('active', mode === 'login');
+    tabRegister.classList.toggle('active', mode === 'register');
+    registerFields.classList.toggle('hidden', mode !== 'register');
+    authSubmitBtn.textContent = mode === 'login' ? '입장하기' : '내 집 배정받고 입주하기';
+  }
+
+  tabLogin.addEventListener('click', () => setAuthMode('login'));
+  tabRegister.addEventListener('click', () => setAuthMode('register'));
+
+  authForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    authErrorEl.textContent = '';
+
+    const payload = {
+      id: authIdInput.value.trim(),
+      password: authPwInput.value
+    };
+    if (state.authMode === 'register') {
+      payload.nickname = authNickInput.value.trim() || payload.id;
+      payload.avatar = state.draftAvatar;
+    }
+
+    if (state.mode === 'standalone') {
+      const result = state.authMode === 'register'
+        ? window.MasilStandalone.register(payload)
+        : window.MasilStandalone.login(payload);
+      if (result.error) {
+        authErrorEl.textContent = result.error;
+        return;
+      }
+      sessionStorage.setItem(TOKEN_KEY, result.token);
+      enterWorld(result.token, result.user);
+      return;
+    }
+
+    const endpoint = state.authMode === 'register' ? '/api/auth/register' : '/api/auth/login';
+    try {
+      const res = await fetch(`${state.serverBase}${endpoint}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        authErrorEl.textContent = data.error || '요청 처리에 실패했습니다.';
+        return;
+      }
+      localStorage.setItem(TOKEN_KEY, data.token);
+      enterWorld(data.token, data.user);
+    } catch (_) {
+      authErrorEl.textContent = '서버에 연결할 수 없습니다.';
+    }
+  });
+
+  // ===== 월드 진입 & 소켓 연결 =====
+  function enterWorld(token, user) {
+    state.token = token;
+    state.user = user;
+    authScreen.classList.add('hidden');
+    gameScreen.classList.remove('hidden');
+    renderer.resize();
+
+    if (state.socket) {
+      state.socket.disconnect();
+    }
+
+    const socket = state.mode === 'standalone'
+      ? window.MasilStandalone.createSocket(token)
+      : window.io(state.serverBase || undefined, { auth: { token } });
+    state.socket = socket;
+
+    socket.on('auth:error', (data) => {
+      showToast(data.message || '인증이 만료되었습니다.');
+      logout();
+    });
+
+    socket.on('session:replaced', (data) => {
+      alert(data.message || '다른 기기에서 로그인되었습니다.');
+      logout();
+    });
+
+    socket.on('room:joined', (data) => {
+      state.roomId = data.roomId;
+      state.houses = data.houses || [];
+      state.houseMeta = data.houseMeta || null;
+      state.moveTarget = null;
+      state.selectedPlayerId = null;
+      state.players.clear();
+
+      (data.players || []).forEach((p) => {
+        state.players.set(p.id, {
+          ...p,
+          renderX: p.x,
+          renderY: p.y,
+          bubble: null,
+          emote: null
+        });
+      });
+
+      updateRoomHud();
+      const where = data.roomId === 'town'
+        ? '단독 주택가 마을로 나왔습니다.'
+        : `${(data.houseMeta && data.houseMeta.title) || '주택'}에 입장했습니다.`;
+      appendChatItem({ kind: 'system', message: `📍 ${where}` });
+    });
+
+    socket.on('player:joined', (p) => {
+      state.players.set(p.id, {
+        ...p,
+        renderX: p.x,
+        renderY: p.y,
+        bubble: null,
+        emote: null
+      });
+      if (p.id !== state.user.id) {
+        appendChatItem({ kind: 'system', message: `✨ ${p.nickname}님이 이 공간에 들어왔습니다.` });
+      }
+    });
+
+    socket.on('player:left', ({ id }) => {
+      const target = state.players.get(id);
+      if (target && id !== state.user.id) {
+        appendChatItem({ kind: 'system', message: `👋 ${target.nickname}님이 이동했습니다.` });
+      }
+      state.players.delete(id);
+      if (state.selectedPlayerId === id) state.selectedPlayerId = null;
+    });
+
+    socket.on('player:moved', (p) => {
+      const existing = state.players.get(p.id);
+      if (!existing) return;
+      if (p.id === state.user.id && p.pose !== 'sit') return;
+      existing.x = p.x;
+      existing.y = p.y;
+      existing.dir = p.dir;
+      existing.pose = p.pose;
+      existing.seatId = p.seatId;
+    });
+
+    socket.on('player:updated', (p) => {
+      const existing = state.players.get(p.id);
+      if (existing) {
+        existing.nickname = p.nickname;
+        existing.avatar = p.avatar;
+      }
+      if (p.id === state.user.id) {
+        state.user.nickname = p.nickname;
+        state.user.avatar = p.avatar;
+      }
+    });
+
+    socket.on('world:houses', (houses) => {
+      state.houses = houses || [];
+      const myHouse = state.houses.find((h) => h.ownerId === state.user.id);
+      if (myHouse) state.user.house = myHouse;
+    });
+
+    socket.on('house:updated', (meta) => {
+      if (state.roomId === `house:${meta.ownerId}`) {
+        state.houseMeta = meta;
+        updateRoomHud();
+      }
+    });
+
+    socket.on('world:online', (list) => {
+      state.onlineUsers = list || [];
+      onlineCountEl.textContent = String(state.onlineUsers.length);
+    });
+
+    socket.on('chat:message', (msg) => {
+      appendChatItem(msg);
+      if (msg.kind === 'room' && msg.senderId) {
+        const sender = state.players.get(msg.senderId);
+        if (sender) {
+          sender.bubble = { text: msg.message, expiresAt: Date.now() + 6000 };
+        }
+      }
+    });
+
+    socket.on('player:emoted', ({ id, emote }) => {
+      const target = state.players.get(id);
+      if (target) {
+        target.emote = { type: emote, expiresAt: Date.now() + 2800 };
+      }
+    });
+
+    socket.on('notice', ({ message }) => {
+      if (message) showToast(message);
+    });
+
+    // 초인종 수신 (잠긴 집일 때 방문 요청)
+    socket.on('house:doorbell', ({ visitorId, visitorName }) => {
+      showPromptToast(
+        `🔔 ${visitorName}님이 초인종을 눌렀습니다. 문을 열어줄까요?`,
+        () => socket.emit('house:doorbell_reply', { visitorId, accept: true }),
+        () => socket.emit('house:doorbell_reply', { visitorId, accept: false })
+      );
+    });
+
+    // 이웃 집 초대 수신
+    socket.on('house:invited', ({ ownerId, ownerName }) => {
+      showPromptToast(
+        `💌 ${ownerName}님이 집으로 초대했습니다. 지금 방문할까요?`,
+        () => socket.emit('room:enter_house', { ownerId }),
+        () => {}
+      );
+    });
+
+    // 가위바위보 신청 수신
+    socket.on('rps:challenged', ({ gameId, fromName }) => {
+      showPromptToast(
+        `🎮 ${fromName}님이 가위바위보를 신청했습니다!`,
+        () => socket.emit('rps:respond', { gameId, accept: true }),
+        () => socket.emit('rps:respond', { gameId, accept: false })
+      );
+    });
+
+    socket.on('rps:started', (game) => {
+      state.activeRps = { ...game, myChoice: null };
+      openRpsModal();
+    });
+
+    socket.on('rps:result', (res) => {
+      state.activeRps = null;
+      const mapEmoji = { rock: '✊ 바위', paper: '🖐️ 보', scissors: '✌️ 가위' };
+      const title = res.winnerId
+        ? (res.winnerId === state.user.id ? '🎉 승리했습니다!' : `${res.winnerName}님 승리!`)
+        : '🤝 무승부입니다!';
+      openModal(`
+        <div class="modal-header">
+          <h3>🎮 가위바위보 결과</h3>
+          <button class="modal-close" data-close-modal type="button">✕</button>
+        </div>
+        <p style="text-align:center;font-size:18px;font-weight:800;margin:8px 0 12px;">${escapeHtml(title)}</p>
+        <div class="list-stack" style="margin-bottom:14px;">
+          <div class="list-card">
+            <span class="list-card-title">${escapeHtml(res.p1.nickname)}</span>
+            <span>${mapEmoji[res.p1.choice]}</span>
+          </div>
+          <div class="list-card">
+            <span class="list-card-title">${escapeHtml(res.p2.nickname)}</span>
+            <span>${mapEmoji[res.p2.choice]}</span>
+          </div>
+        </div>
+        <button class="btn btn-primary btn-full" data-close-modal type="button">확인</button>
+      `);
+    });
+
+    socket.on('guestbook:list', (data) => {
+      renderGuestbookModal(data);
+    });
+
+    if (!state.loopRunning) {
+      state.loopRunning = true;
+      requestAnimationFrame(gameLoop);
+    }
+  }
+
+  function logout() {
+    localStorage.removeItem(TOKEN_KEY);
+    sessionStorage.removeItem(TOKEN_KEY);
+    if (state.socket) {
+      state.socket.disconnect();
+      state.socket = null;
+    }
+    state.token = null;
+    state.user = null;
+    state.players.clear();
+    closeModal();
+    gameScreen.classList.add('hidden');
+    authScreen.classList.remove('hidden');
+  }
+
+  function updateRoomHud() {
+    const isTown = state.roomId === 'town';
+    const isMyHouse = state.roomId === `house:${state.user.id}`;
+
+    btnExitHouse.classList.toggle('hidden', isTown);
+    btnGoHome.classList.toggle('hidden', isMyHouse);
+    btnHouseSettings.classList.toggle('hidden', !isMyHouse);
+
+    if (isTown) {
+      locationTitle.textContent = '🌳 마실 단독 주택가';
+      locationSub.textContent = '이웃집 방문 · 중앙 공원 교류';
+    } else {
+      const meta = state.houseMeta || {};
+      const lockBadge = meta.isOpen ? '🔓 방문 허용' : '🔒 초인종 필요';
+      locationTitle.textContent = `🏡 ${meta.title || '단독 주택'}`;
+      locationSub.textContent = `${meta.address || ''} · ${lockBadge}`;
+    }
+  }
+
+  // ===== 채팅 =====
+  function appendChatItem(msg) {
+    const el = document.createElement('div');
+    if (msg.kind === 'system') {
+      el.className = 'chat-item-system';
+      el.textContent = msg.message;
+    } else if (msg.kind === 'whisper') {
+      el.className = 'chat-item-whisper';
+      const prefix = msg.senderId === state.user.id
+        ? `[귓속말 → ${msg.targetName}]`
+        : `[귓속말 ← ${msg.senderName}]`;
+      el.textContent = `${prefix} ${msg.message}`;
+    } else {
+      el.textContent = `${msg.senderName}: ${msg.message}`;
+    }
+    chatLog.appendChild(el);
+    while (chatLog.children.length > 40) {
+      chatLog.removeChild(chatLog.firstChild);
+    }
+    chatLog.scrollTop = chatLog.scrollHeight;
+  }
+
+  chatForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const text = chatInput.value.trim();
+    if (!text || !state.socket) return;
+    state.socket.emit('chat:send', { message: text });
+    chatInput.value = '';
+  });
+
+  btnToggleChat.addEventListener('click', () => {
+    chatLog.classList.toggle('collapsed');
+  });
+
+  // ===== 버튼 핸들러 =====
+  btnExitHouse.addEventListener('click', () => {
+    if (state.socket) state.socket.emit('room:exit_house');
+  });
+
+  btnGoHome.addEventListener('click', () => {
+    if (state.socket && state.user) {
+      state.socket.emit('room:enter_house', { ownerId: state.user.id });
+    }
+  });
+
+  btnLogout.addEventListener('click', logout);
+
+  document.querySelectorAll('.emote-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (state.socket) {
+        state.socket.emit('player:emote', { emote: btn.dataset.emote });
+      }
+    });
+  });
+
+  btnNeighbors.addEventListener('click', openNeighborsModal);
+  btnHouseSettings.addEventListener('click', openHouseSettingsModal);
+  btnProfile.addEventListener('click', openProfileModal);
+
+  btnContextAction.addEventListener('click', () => {
+    const act = state.activeAction;
+    if (!act || !state.socket) return;
+
+    if (act.type === 'exit_house') {
+      state.socket.emit('room:exit_house');
+    } else if (act.type === 'enter_house') {
+      state.socket.emit('room:enter_house', { ownerId: act.houseOwnerId });
+    } else if (act.type === 'board') {
+      state.socket.emit('guestbook:get', { scope: 'town' });
+    } else if (act.type === 'guestbook') {
+      const ownerId = state.roomId.slice('house:'.length);
+      state.socket.emit('guestbook:get', { scope: 'house', ownerId });
+    } else if (act.type === 'sit') {
+      const self = state.players.get(state.user.id);
+      if (self && self.pose === 'sit') {
+        self.pose = 'idle';
+        self.seatId = null;
+        state.socket.emit('player:sit', { seatId: null });
+      } else if (self) {
+        self.x = act.x;
+        self.y = act.y;
+        self.renderX = act.x;
+        self.renderY = act.y;
+        self.pose = 'sit';
+        self.seatId = act.objectId;
+        state.moveTarget = null;
+        state.socket.emit('player:sit', { seatId: act.objectId, x: act.x, y: act.y });
+      }
+    } else if (act.type === 'player') {
+      const target = state.players.get(act.playerId);
+      if (target) openPlayerInteractionModal(target);
+    }
+  });
+
+  // ===== 캔버스 탭: 아바타 선택 / 주택 선택 / 탭 이동 =====
+  worldCanvas.addEventListener('pointerdown', (e) => {
+    if (!state.user || !state.roomId) return;
+    const worldPos = renderer.screenToWorld(e.clientX, e.clientY);
+
+    // 1. 다른 아바타를 탭했는지 확인
+    for (const p of state.players.values()) {
+      if (p.id === state.user.id) continue;
+      if (Math.hypot(p.renderX - worldPos.x, (p.renderY - 10) - worldPos.y) <= 34) {
+        state.selectedPlayerId = p.id;
+        openPlayerInteractionModal(p);
+        return;
+      }
+    }
+
+    // 2. 마을에서 특정 주택 대문/건물을 탭한 경우 그 대문 앞으로 이동
+    if (state.roomId === 'town') {
+      for (const h of state.houses) {
+        const lot = h.lot;
+        if (
+          worldPos.x >= lot.x && worldPos.x <= lot.x + lot.width &&
+          worldPos.y >= lot.y && worldPos.y <= lot.y + lot.height
+        ) {
+          state.moveTarget = { x: lot.doorX, y: lot.doorY };
+          showToast(`${h.title} 대문으로 이동합니다.`, 1800);
+          return;
+        }
+      }
+    }
+
+    // 3. 빈 공간 탭 -> 해당 좌표로 이동
+    state.selectedPlayerId = null;
+    state.moveTarget = { x: worldPos.x, y: worldPos.y };
+  });
+
+  // ===== 모달들 =====
+  function openPlayerInteractionModal(target) {
+    openModal(`
+      <div class="modal-header">
+        <h3>🙂 ${escapeHtml(target.nickname)} (@${escapeHtml(target.id)})</h3>
+        <button class="modal-close" data-close-modal type="button">✕</button>
+      </div>
+      <div class="list-stack">
+        <button class="btn btn-primary btn-full" id="actGreet" type="button">👋 반갑게 인사하기</button>
+        <button class="btn btn-accent btn-full" id="actRps" type="button">🎮 가위바위보 미니게임 신청</button>
+        <button class="btn btn-ghost btn-full" id="actWhisper" type="button">💬 귓속말 보내기</button>
+        <button class="btn btn-ghost btn-full" id="actInvite" type="button">💌 우리 집으로 초대하기</button>
+        <button class="btn btn-ghost btn-full" id="actVisit" type="button">🏡 ${escapeHtml(target.nickname)}님 집 방문하기</button>
+      </div>
+    `);
+
+    document.getElementById('actGreet').addEventListener('click', () => {
+      state.socket.emit('interact:greet', { targetId: target.id });
+      closeModal();
+    });
+    document.getElementById('actRps').addEventListener('click', () => {
+      state.socket.emit('rps:challenge', { targetId: target.id });
+      closeModal();
+    });
+    document.getElementById('actWhisper').addEventListener('click', () => {
+      closeModal();
+      chatInput.value = `/w ${target.id} `;
+      chatInput.focus();
+    });
+    document.getElementById('actInvite').addEventListener('click', () => {
+      state.socket.emit('house:invite', { targetId: target.id });
+      closeModal();
+    });
+    document.getElementById('actVisit').addEventListener('click', () => {
+      state.socket.emit('room:enter_house', { ownerId: target.id });
+      closeModal();
+    });
+  }
+
+  function openNeighborsModal() {
+    const itemsHtml = state.onlineUsers.map((u) => {
+      const isMe = u.id === state.user.id;
+      const loc = u.roomId === 'town' ? '단독 주택가 마을' : `${u.roomId.slice('house:'.length)}의 집`;
+      return `
+        <div class="list-card">
+          <div class="list-card-meta">
+            <span class="list-card-title">${escapeHtml(u.nickname)} ${isMe ? '(나)' : ''}</span>
+            <span class="list-card-sub">@${escapeHtml(u.id)} · ${escapeHtml(loc)}</span>
+          </div>
+          ${isMe ? '' : `
+            <div style="display:flex;gap:4px;">
+              <button class="btn btn-ghost btn-sm" data-visit="${escapeHtml(u.id)}" type="button">집 방문</button>
+              <button class="btn btn-primary btn-sm" data-invite="${escapeHtml(u.id)}" type="button">초대</button>
+            </div>
+          `}
+        </div>
+      `;
+    }).join('');
+
+    openModal(`
+      <div class="modal-header">
+        <h3>👥 접속 중인 이웃 (${state.onlineUsers.length}명)</h3>
+        <button class="modal-close" data-close-modal type="button">✕</button>
+      </div>
+      <div class="list-stack">${itemsHtml || '<p>접속 중인 이웃이 없습니다.</p>'}</div>
+    `);
+
+    modalSheet.querySelectorAll('[data-visit]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.socket.emit('room:enter_house', { ownerId: btn.dataset.visit });
+        closeModal();
+      });
+    });
+    modalSheet.querySelectorAll('[data-invite]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.socket.emit('house:invite', { targetId: btn.dataset.invite });
+        closeModal();
+      });
+    });
+  }
+
+  function openHouseSettingsModal() {
+    const meta = state.houseMeta || state.user.house;
+    let selectedRoof = meta.roofColor;
+    let selectedWp = meta.wallpaperId || 'cream';
+
+    const roofButtons = ROOF_PALETTE.map((c) => `
+      <button type="button" class="swatch-btn ${c === selectedRoof ? 'active' : ''}" data-roof="${c}" style="background:${c};"></button>
+    `).join('');
+
+    const wpButtons = Object.entries(WALLPAPER_MAP).map(([id, wp]) => `
+      <button type="button" class="acc-btn ${id === selectedWp ? 'active' : ''}" data-wp="${id}">${wp.name}</button>
+    `).join('');
+
+    openModal(`
+      <div class="modal-header">
+        <h3>🏡 우리 집 설정 (${escapeHtml(meta.address || '')})</h3>
+        <button class="modal-close" data-close-modal type="button">✕</button>
+      </div>
+      <div class="toggle-row">
+        <div>
+          <div style="font-size:14px;font-weight:700;">이웃 자유 방문 허용</div>
+          <div style="font-size:11px;color:var(--muted);">끄면 이웃이 초인종을 눌러야 입장합니다</div>
+        </div>
+        <input id="houseIsOpen" class="switch-input" type="checkbox" ${meta.isOpen ? 'checked' : ''}>
+      </div>
+      <div class="field">
+        <label for="houseTitleInput">문패 (집 이름)</label>
+        <input id="houseTitleInput" type="text" maxlength="20" value="${escapeHtml(meta.title || '')}">
+      </div>
+      <div class="field">
+        <label>지붕 색상</label>
+        <div class="swatch-row" id="roofRow">${roofButtons}</div>
+      </div>
+      <div class="field">
+        <label>실내 벽지 테마</label>
+        <div class="swatch-row" id="wpRow">${wpButtons}</div>
+      </div>
+      <button id="btnSaveHouse" class="btn btn-primary btn-full" type="button">저장하기</button>
+    `);
+
+    modalSheet.querySelectorAll('[data-roof]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        selectedRoof = btn.dataset.roof;
+        modalSheet.querySelectorAll('[data-roof]').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+      });
+    });
+
+    modalSheet.querySelectorAll('[data-wp]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        selectedWp = btn.dataset.wp;
+        modalSheet.querySelectorAll('[data-wp]').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+      });
+    });
+
+    document.getElementById('btnSaveHouse').addEventListener('click', () => {
+      state.socket.emit('house:update', {
+        isOpen: document.getElementById('houseIsOpen').checked,
+        title: document.getElementById('houseTitleInput').value,
+        roofColor: selectedRoof,
+        wallpaperId: selectedWp
+      });
+      closeModal();
+    });
+  }
+
+  function openProfileModal() {
+    const draft = { ...state.user.avatar };
+
+    const hairBtns = HAIR_COLORS.map((c) => `
+      <button type="button" class="swatch-btn ${c === draft.hair ? 'active' : ''}" data-hair="${c}" style="background:${c};"></button>
+    `).join('');
+    const shirtBtns = SHIRT_COLORS.map((c) => `
+      <button type="button" class="swatch-btn ${c === draft.shirt ? 'active' : ''}" data-shirt="${c}" style="background:${c};"></button>
+    `).join('');
+    const accBtns = ACCESSORIES.map((a) => `
+      <button type="button" class="acc-btn ${a.id === draft.accessory ? 'active' : ''}" data-acc="${a.id}">${a.label}</button>
+    `).join('');
+
+    openModal(`
+      <div class="modal-header">
+        <h3>🎨 아바타 꾸미기</h3>
+        <button class="modal-close" data-close-modal type="button">✕</button>
+      </div>
+      <div class="field">
+        <label for="profileNick">닉네임</label>
+        <input id="profileNick" type="text" maxlength="12" value="${escapeHtml(state.user.nickname)}">
+      </div>
+      <div class="avatar-preview-row">
+        <canvas id="modalAvatarPreview" class="avatar-preview-canvas" width="128" height="128"></canvas>
+        <div class="swatch-grid">
+          <div class="swatch-row"><span class="swatch-label">머리</span>${hairBtns}</div>
+          <div class="swatch-row"><span class="swatch-label">상의</span>${shirtBtns}</div>
+          <div class="swatch-row"><span class="swatch-label">소품</span>${accBtns}</div>
+        </div>
+      </div>
+      <button id="btnSaveAvatar" class="btn btn-primary btn-full" type="button">변경 적용</button>
+    `);
+
+    const previewCanvas = document.getElementById('modalAvatarPreview');
+    const drawPrev = () => {
+      const pctx = previewCanvas.getContext('2d');
+      pctx.clearRect(0, 0, 128, 128);
+      window.MasilRenderer.drawAvatarSprite(pctx, 64, 86, draft, { scale: 1.75 });
+    };
+    drawPrev();
+
+    modalSheet.querySelectorAll('[data-hair]').forEach((b) => {
+      b.addEventListener('click', () => {
+        draft.hair = b.dataset.hair;
+        modalSheet.querySelectorAll('[data-hair]').forEach((x) => x.classList.remove('active'));
+        b.classList.add('active');
+        drawPrev();
+      });
+    });
+    modalSheet.querySelectorAll('[data-shirt]').forEach((b) => {
+      b.addEventListener('click', () => {
+        draft.shirt = b.dataset.shirt;
+        modalSheet.querySelectorAll('[data-shirt]').forEach((x) => x.classList.remove('active'));
+        b.classList.add('active');
+        drawPrev();
+      });
+    });
+    modalSheet.querySelectorAll('[data-acc]').forEach((b) => {
+      b.addEventListener('click', () => {
+        draft.accessory = b.dataset.acc;
+        modalSheet.querySelectorAll('[data-acc]').forEach((x) => x.classList.remove('active'));
+        b.classList.add('active');
+        drawPrev();
+      });
+    });
+
+    document.getElementById('btnSaveAvatar').addEventListener('click', () => {
+      state.socket.emit('avatar:update', {
+        nickname: document.getElementById('profileNick').value,
+        ...draft
+      });
+      closeModal();
+    });
+  }
+
+  function openRpsModal() {
+    const g = state.activeRps;
+    if (!g) return;
+    const opponent = g.p1.id === state.user.id ? g.p2.nickname : g.p1.nickname;
+    openModal(`
+      <div class="modal-header">
+        <h3>🎮 가위바위보 vs ${escapeHtml(opponent)}</h3>
+        <button class="modal-close" data-close-modal type="button">✕</button>
+      </div>
+      <p id="rpsHint" style="text-align:center;color:var(--muted);font-size:13px;margin:0;">무엇을 낼지 선택하세요!</p>
+      <div class="rps-choices">
+        <button class="rps-choice-btn" data-choice="scissors" type="button"><span class="emoji">✌️</span>가위</button>
+        <button class="rps-choice-btn" data-choice="rock" type="button"><span class="emoji">✊</span>바위</button>
+        <button class="rps-choice-btn" data-choice="paper" type="button"><span class="emoji">🖐️</span>보</button>
+      </div>
+    `);
+
+    modalSheet.querySelectorAll('[data-choice]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (!state.activeRps || state.activeRps.myChoice) return;
+        state.activeRps.myChoice = btn.dataset.choice;
+        btn.classList.add('selected');
+        document.getElementById('rpsHint').textContent = '선택 완료! 상대방의 선택을 기다리는 중...';
+        state.socket.emit('rps:pick', { gameId: g.gameId, choice: btn.dataset.choice });
+      });
+    });
+  }
+
+  function renderGuestbookModal(data) {
+    const title = data.scope === 'town' ? '📋 마을 공용 게시판' : '📖 집 방명록';
+    const entriesHtml = (data.entries || []).map((entry) => `
+      <div class="guestbook-entry">
+        <div class="guestbook-entry-head">
+          <strong>${escapeHtml(entry.authorName)}</strong>
+          <span>${new Date(entry.createdAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}</span>
+        </div>
+        <div class="guestbook-entry-msg">${escapeHtml(entry.message)}</div>
+      </div>
+    `).join('');
+
+    openModal(`
+      <div class="modal-header">
+        <h3>${title}</h3>
+        <button class="modal-close" data-close-modal type="button">✕</button>
+      </div>
+      <div class="guestbook-list">${entriesHtml || '<p style="color:var(--muted);font-size:13px;">첫 번째 방명록을 남겨보세요!</p>'}</div>
+      <form id="guestbookForm" class="chat-input-row">
+        <input id="guestbookInput" class="chat-input" type="text" maxlength="120" placeholder="따뜻한 인사말을 남겨보세요" required>
+        <button class="chat-send-btn" type="submit">등록</button>
+      </form>
+    `);
+
+    document.getElementById('guestbookForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const input = document.getElementById('guestbookInput');
+      const msg = input.value.trim();
+      if (!msg) return;
+      state.socket.emit('guestbook:add', {
+        scope: data.scope,
+        ownerId: data.ownerId,
+        message: msg
+      });
+      input.value = '';
+    });
+  }
+
+  // ===== 근접 상호작용 판정 =====
+  function updateContextAction(self) {
+    let best = null;
+
+    if (state.roomId === 'town') {
+      // 1. 가까운 이웃 아바타
+      let nearestDist = 92;
+      for (const p of state.players.values()) {
+        if (p.id === self.id) continue;
+        const d = Math.hypot(self.x - p.x, self.y - p.y);
+        if (d < nearestDist) {
+          nearestDist = d;
+          best = { type: 'player', playerId: p.id, label: `🙂 ${p.nickname}님과 교류` };
+        }
+      }
+
+      // 2. 가까운 주택 대문
+      if (!best) {
+        for (const h of state.houses) {
+          const d = Math.hypot(self.x - h.lot.doorX, self.y - h.lot.doorY);
+          if (d < 66) {
+            const label = h.ownerId === self.id
+              ? '🏠 내 집 들어가기'
+              : (h.isOpen ? `🚪 ${h.title} 방문` : `🔔 ${h.title} 초인종`);
+            best = { type: 'enter_house', houseOwnerId: h.ownerId, label };
+            break;
+          }
+        }
+      }
+
+      // 3. 마을 게시판 / 공원 벤치
+      if (!best) {
+        for (const obj of TOWN_CONFIG.objects) {
+          if (Math.hypot(self.x - obj.x, self.y - obj.y) < obj.interactRadius) {
+            if (obj.type === 'board') {
+              best = { type: 'board', objectId: obj.id, label: '📋 마을 게시판 열기' };
+            } else if (obj.type === 'bench') {
+              best = {
+                type: 'sit',
+                objectId: obj.id,
+                x: obj.x,
+                y: obj.y - 4,
+                label: self.pose === 'sit' ? '🧍 일어서기' : '🪑 벤치에 앉기'
+              };
+            }
+            break;
+          }
+        }
+      }
+    } else if (state.roomId && state.roomId.startsWith('house:')) {
+      // 1. 현관문
+      const door = HOUSE_INTERIOR.exitDoor;
+      if (Math.hypot(self.x - door.x, self.y - door.y) < door.radius) {
+        best = { type: 'exit_house', label: '🚪 주택가로 나가기' };
+      }
+
+      // 2. 실내 이웃 아바타
+      if (!best) {
+        for (const p of state.players.values()) {
+          if (p.id === self.id) continue;
+          if (Math.hypot(self.x - p.x, self.y - p.y) < 92) {
+            best = { type: 'player', playerId: p.id, label: `🙂 ${p.nickname}님과 교류` };
+            break;
+          }
+        }
+      }
+
+      // 3. 소파 / 의자 / 방명록
+      if (!best) {
+        for (const obj of HOUSE_INTERIOR.objects) {
+          if (Math.hypot(self.x - obj.x, self.y - obj.y) < obj.interactRadius) {
+            if (obj.type === 'guestbook') {
+              best = { type: 'guestbook', objectId: obj.id, label: '📖 집 방명록 열기' };
+            } else {
+              best = {
+                type: 'sit',
+                objectId: obj.id,
+                x: obj.x,
+                y: obj.y,
+                label: self.pose === 'sit' ? '🧍 일어서기' : `🛋️ ${obj.label}에 앉기`
+              };
+            }
+            break;
+          }
+        }
+      }
+    }
+
+    state.activeAction = best;
+    if (best) {
+      btnContextAction.textContent = best.label;
+      btnContextAction.classList.remove('hidden');
+    } else {
+      btnContextAction.classList.add('hidden');
+    }
+  }
+
+  // ===== 메인 프레임 루프 =====
+  function clampLocal(x, y) {
+    if (state.roomId === 'town') {
+      return {
+        x: Math.max(40, Math.min(TOWN_CONFIG.width - 40, x)),
+        y: Math.max(40, Math.min(TOWN_CONFIG.height - 40, y))
+      };
+    }
+    const b = HOUSE_INTERIOR.walkBounds;
+    return {
+      x: Math.max(b.minX, Math.min(b.maxX, x)),
+      y: Math.max(b.minY, Math.min(b.maxY, y))
+    };
+  }
+
+  function gameLoop() {
+    state.animTick += 1;
+    const self = state.user ? state.players.get(state.user.id) : null;
+
+    if (self && state.roomId) {
+      let { vx, vy } = joystick.getVector();
+      let moving = false;
+      const speed = 3.6;
+
+      if (vx !== 0 || vy !== 0) {
+        state.moveTarget = null;
+        moving = true;
+      } else if (state.moveTarget) {
+        const dx = state.moveTarget.x - self.x;
+        const dy = state.moveTarget.y - self.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 6) {
+          vx = dx / dist;
+          vy = dy / dist;
+          moving = true;
+        } else {
+          state.moveTarget = null;
+        }
+      }
+
+      if (moving) {
+        const next = clampLocal(self.x + vx * speed, self.y + vy * speed);
+        self.x = next.x;
+        self.y = next.y;
+        self.renderX = next.x;
+        self.renderY = next.y;
+        self.pose = 'walk';
+        self.seatId = null;
+        self.dir = Math.abs(vx) > Math.abs(vy)
+          ? (vx > 0 ? 'right' : 'left')
+          : (vy > 0 ? 'down' : 'up');
+      } else if (self.pose === 'walk') {
+        self.pose = 'idle';
+      }
+
+      // 50ms 간격으로 서버에 위치 동기화
+      const now = Date.now();
+      if (state.socket && now - state.lastEmitAt >= 50) {
+        if (moving || self._wasMoving) {
+          state.socket.emit('player:move', {
+            x: Math.round(self.x),
+            y: Math.round(self.y),
+            dir: self.dir,
+            moving
+          });
+          self._wasMoving = moving;
+          state.lastEmitAt = now;
+        }
+      }
+
+      // 다른 플레이어 위치 보간
+      for (const p of state.players.values()) {
+        if (p.id === self.id) continue;
+        p.renderX += (p.x - p.renderX) * 0.22;
+        p.renderY += (p.y - p.renderY) * 0.22;
+      }
+
+      updateContextAction(self);
+      renderer.render(state, state.animTick);
+    }
+
+    requestAnimationFrame(gameLoop);
+  }
+
+  // ===== 연결 모드 감지 & 자동 세션 복원 & PWA 서비스워커 등록 =====
+  function loadScript(src) {
+    return new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = src;
+      s.onload = resolve;
+      s.onerror = reject;
+      document.head.appendChild(s);
+    });
+  }
+
+  async function detectTransportMode() {
+    const params = new URLSearchParams(window.location.search);
+    const paramServer = params.get('server');
+    if (paramServer !== null) {
+      const trimmed = paramServer.trim().replace(/\/+$/, '');
+      if (trimmed) localStorage.setItem(SERVER_URL_KEY, trimmed);
+      else localStorage.removeItem(SERVER_URL_KEY);
+    }
+
+    const candidates = [];
+    const savedServer = localStorage.getItem(SERVER_URL_KEY);
+    if (savedServer) candidates.push(savedServer);
+    candidates.push('');
+
+    for (const base of candidates) {
+      try {
+        const res = await fetch(`${base}/api/health`, { cache: 'no-store' });
+        if (res.ok) {
+          const data = await res.json();
+          if (data && data.ok && data.app === 'masil') {
+            await loadScript(`${base}/socket.io/socket.io.js`);
+            if (typeof window.io === 'function') {
+              state.mode = 'server';
+              state.serverBase = base;
+              if (modeBadge) {
+                modeBadge.textContent = base
+                  ? `🟢 실시간 서버 연결됨 (${base})`
+                  : '🟢 실시간 멀티플레이 서버 연결됨';
+              }
+              return;
+            }
+          }
+        }
+      } catch (_) {
+        /* fallback */
+      }
+    }
+
+    state.mode = 'standalone';
+    state.serverBase = '';
+    if (modeBadge) {
+      modeBadge.textContent = '🌐 웹 독립 실행 모드 (새 탭에서 다른 ID로 실시간 교류 가능)';
+    }
+  }
+
+  async function boot() {
+    initAuthSwatches();
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('./sw.js').catch(() => { /* ignore */ });
+    }
+
+    await detectTransportMode();
+
+    if (state.mode === 'standalone') {
+      const savedToken = sessionStorage.getItem(TOKEN_KEY);
+      if (savedToken) {
+        const user = window.MasilStandalone.me(savedToken);
+        if (user) enterWorld(savedToken, user);
+        else sessionStorage.removeItem(TOKEN_KEY);
+      }
+      return;
+    }
+
+    const savedToken = localStorage.getItem(TOKEN_KEY);
+    if (!savedToken) return;
+
+    try {
+      const res = await fetch(`${state.serverBase}/api/auth/me`, {
+        headers: { Authorization: `Bearer ${savedToken}` }
+      });
+      if (res.ok) {
+        const data = await res.json();
+        enterWorld(savedToken, data.user);
+      } else {
+        localStorage.removeItem(TOKEN_KEY);
+      }
+    } catch (_) {
+      /* offline or server stopped */
+    }
+  }
+
+  boot();
+})();

@@ -1,0 +1,18 @@
+{
+  "name": "masil-virtual-town",
+  "version": "0.1.0",
+  "description": "단독 주택가 기반 가상공간 아바타 소셜 모바일 웹앱 (마실)",
+  "main": "server/index.js",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "build": "node scripts/verify-build.js",
+    "test": "node scripts/verify-build.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "socket.io": "^4.8.1"
+  }
+}

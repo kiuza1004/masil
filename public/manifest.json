@@ -1,0 +1,19 @@
+{
+  "name": "마실 - 단독 주택가 가상공간",
+  "short_name": "마실",
+  "description": "내 집에서 나와 이웃과 만나 대화하고 교류하는 모바일 가상공간",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f5efe6",
+  "theme_color": "#4f8a6e",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

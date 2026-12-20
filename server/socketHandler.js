@@ -1,0 +1,598 @@
+'use strict';
+
+const { TOWN_CONFIG, HOUSE_INTERIOR, clampPosition, distance } = require('./world');
+
+const ALLOWED_EMOTES = new Set(['wave', 'heart', 'laugh', 'clap', 'coffee', 'wow']);
+const RPS_CHOICES = new Set(['rock', 'paper', 'scissors']);
+
+function resolveRps(a, b) {
+  if (a === b) return 'draw';
+  if (
+    (a === 'rock' && b === 'scissors') ||
+    (a === 'scissors' && b === 'paper') ||
+    (a === 'paper' && b === 'rock')
+  ) {
+    return 'p1';
+  }
+  return 'p2';
+}
+
+function attachSocketHandlers(io, store) {
+  // userId -> active player state
+  const players = new Map();
+  // userId -> socketId
+  const userSockets = new Map();
+  // gameId -> { id, roomId, p1, p2, choices: { [userId]: choice }, status, createdAt }
+  const rpsGames = new Map();
+  // key `${ownerId}:${visitorId}` -> expiry timestamp
+  const housePasses = new Map();
+
+  function getRoomPlayers(roomId) {
+    const list = [];
+    for (const p of players.values()) {
+      if (p.roomId === roomId) {
+        list.push(serializePlayer(p));
+      }
+    }
+    return list;
+  }
+
+  function serializePlayer(p) {
+    return {
+      id: p.id,
+      nickname: p.nickname,
+      avatar: p.avatar,
+      roomId: p.roomId,
+      x: p.x,
+      y: p.y,
+      dir: p.dir,
+      pose: p.pose,
+      seatId: p.seatId
+    };
+  }
+
+  function getOnlineSummary() {
+    return Array.from(players.values()).map((p) => ({
+      id: p.id,
+      nickname: p.nickname,
+      roomId: p.roomId
+    }));
+  }
+
+  function broadcastOnlineList() {
+    io.emit('world:online', getOnlineSummary());
+  }
+
+  function broadcastHouses() {
+    io.emit('world:houses', store.getAllHouses());
+  }
+
+  function grantHousePass(ownerId, visitorId) {
+    housePasses.set(`${ownerId}:${visitorId}`, Date.now() + 10 * 60 * 1000);
+  }
+
+  function hasHousePass(ownerId, visitorId) {
+    const exp = housePasses.get(`${ownerId}:${visitorId}`);
+    if (!exp) return false;
+    if (Date.now() > exp) {
+      housePasses.delete(`${ownerId}:${visitorId}`);
+      return false;
+    }
+    return true;
+  }
+
+  function switchRoom(socket, player, nextRoomId, spawnX, spawnY) {
+    const prevRoomId = player.roomId;
+    if (prevRoomId) {
+      socket.leave(prevRoomId);
+      io.to(prevRoomId).emit('player:left', { id: player.id });
+    }
+
+    const pos = clampPosition(nextRoomId, spawnX, spawnY);
+    player.roomId = nextRoomId;
+    player.x = pos.x;
+    player.y = pos.y;
+    player.dir = 'down';
+    player.pose = 'idle';
+    player.seatId = null;
+
+    socket.join(nextRoomId);
+
+    let houseMeta = null;
+    if (nextRoomId.startsWith('house:')) {
+      const ownerId = nextRoomId.slice('house:'.length);
+      const owner = store.getUserById(ownerId);
+      if (owner) {
+        houseMeta = {
+          ownerId: owner.id,
+          ownerName: owner.nickname,
+          ...owner.house
+        };
+      }
+    }
+
+    socket.emit('room:joined', {
+      roomId: nextRoomId,
+      self: serializePlayer(player),
+      players: getRoomPlayers(nextRoomId),
+      houses: store.getAllHouses(),
+      houseMeta
+    });
+
+    socket.to(nextRoomId).emit('player:joined', serializePlayer(player));
+    broadcastOnlineList();
+  }
+
+  io.on('connection', (socket) => {
+    const token = socket.handshake.auth && socket.handshake.auth.token;
+    const user = store.getUserByToken(token);
+    if (!user) {
+      socket.emit('auth:error', { message: '인증 세션이 만료되었습니다. 다시 로그인해 주세요.' });
+      socket.disconnect(true);
+      return;
+    }
+
+    // 중복 접속 시 기존 연결 종료
+    const existingSocketId = userSockets.get(user.id);
+    if (existingSocketId && existingSocketId !== socket.id) {
+      const prevSocket = io.sockets.sockets.get(existingSocketId);
+      if (prevSocket) {
+        prevSocket.emit('session:replaced', { message: '다른 기기에서 로그인하여 연결이 종료되었습니다.' });
+        prevSocket.disconnect(true);
+      }
+    }
+
+    userSockets.set(user.id, socket.id);
+
+    const player = {
+      id: user.id,
+      nickname: user.nickname,
+      avatar: user.avatar,
+      roomId: null,
+      x: HOUSE_INTERIOR.spawnX,
+      y: HOUSE_INTERIOR.spawnY,
+      dir: 'down',
+      pose: 'idle',
+      seatId: null,
+      lastMoveAt: 0,
+      lastChatAt: 0
+    };
+    players.set(user.id, player);
+
+    // 최초 접속은 자신의 단독 주택 실내 공간에서 시작
+    const homeRoomId = `house:${user.id}`;
+    switchRoom(socket, player, homeRoomId, HOUSE_INTERIOR.spawnX, HOUSE_INTERIOR.spawnY);
+    broadcastHouses();
+
+    // 이동 동기화
+    socket.on('player:move', (payload) => {
+      if (!payload || typeof payload !== 'object') return;
+      const now = Date.now();
+      if (now - player.lastMoveAt < 30) return;
+      player.lastMoveAt = now;
+
+      const pos = clampPosition(player.roomId, payload.x, payload.y);
+      player.x = pos.x;
+      player.y = pos.y;
+      if (['up', 'down', 'left', 'right'].includes(payload.dir)) {
+        player.dir = payload.dir;
+      }
+      if (player.pose === 'sit' && payload.moving) {
+        player.pose = 'idle';
+        player.seatId = null;
+      } else if (payload.moving) {
+        player.pose = 'walk';
+      } else if (player.pose !== 'sit') {
+        player.pose = 'idle';
+      }
+
+      socket.to(player.roomId).emit('player:moved', {
+        id: player.id,
+        x: player.x,
+        y: player.y,
+        dir: player.dir,
+        pose: player.pose,
+        seatId: player.seatId
+      });
+    });
+
+    // 앉기/일어서기 상호작용
+    socket.on('player:sit', (payload) => {
+      if (!payload || typeof payload !== 'object') return;
+      if (payload.seatId) {
+        const pos = clampPosition(player.roomId, payload.x, payload.y);
+        player.x = pos.x;
+        player.y = pos.y;
+        player.pose = 'sit';
+        player.seatId = String(payload.seatId).slice(0, 32);
+        player.dir = 'down';
+      } else {
+        player.pose = 'idle';
+        player.seatId = null;
+      }
+      io.to(player.roomId).emit('player:moved', {
+        id: player.id,
+        x: player.x,
+        y: player.y,
+        dir: player.dir,
+        pose: player.pose,
+        seatId: player.seatId
+      });
+    });
+
+    // 집 밖(단독 주택가 마을)으로 나가기
+    socket.on('room:exit_house', () => {
+      let spawnX = TOWN_CONFIG.spawnX;
+      let spawnY = TOWN_CONFIG.spawnY;
+
+      if (player.roomId && player.roomId.startsWith('house:')) {
+        const ownerId = player.roomId.slice('house:'.length);
+        const owner = store.getUserById(ownerId);
+        if (owner && owner.house && owner.house.lot) {
+          spawnX = owner.house.lot.doorX;
+          spawnY = owner.house.lot.doorY;
+        }
+      }
+      switchRoom(socket, player, 'town', spawnX, spawnY);
+    });
+
+    // 집으로 들어가기 (내 집 또는 이웃 집)
+    socket.on('room:enter_house', (payload) => {
+      const ownerId = store.sanitizeId(payload && payload.ownerId ? payload.ownerId : player.id);
+      const owner = store.getUserById(ownerId);
+      if (!owner) {
+        socket.emit('notice', { type: 'error', message: '해당 주택을 찾을 수 없습니다.' });
+        return;
+      }
+
+      const canEnter =
+        owner.id === player.id ||
+        owner.house.isOpen ||
+        hasHousePass(owner.id, player.id);
+
+      if (!canEnter) {
+        // 잠긴 집이면 초인종 안내
+        const ownerSocketId = userSockets.get(owner.id);
+        if (ownerSocketId) {
+          io.to(ownerSocketId).emit('house:doorbell', {
+            visitorId: player.id,
+            visitorName: player.nickname
+          });
+          socket.emit('notice', {
+            type: 'info',
+            message: `${owner.nickname}님의 집 문이 잠겨 있어 초인종을 눌렀습니다.`
+          });
+        } else {
+          socket.emit('notice', {
+            type: 'warn',
+            message: `${owner.nickname}님의 집이 현재 비공개(잠금) 상태입니다.`
+          });
+        }
+        return;
+      }
+
+      switchRoom(socket, player, `house:${owner.id}`, HOUSE_INTERIOR.spawnX, HOUSE_INTERIOR.spawnY);
+    });
+
+    // 초인종 응답 (집 주인이 방문 수락/거절)
+    socket.on('house:doorbell_reply', (payload) => {
+      if (!payload || typeof payload !== 'object') return;
+      const visitorId = store.sanitizeId(payload.visitorId);
+      const accept = Boolean(payload.accept);
+      const visitorSocketId = userSockets.get(visitorId);
+      const visitorPlayer = players.get(visitorId);
+      if (!visitorSocketId || !visitorPlayer) return;
+
+      if (accept) {
+        grantHousePass(player.id, visitorId);
+        const visitorSocket = io.sockets.sockets.get(visitorSocketId);
+        if (visitorSocket) {
+          visitorSocket.emit('notice', {
+            type: 'success',
+            message: `${player.nickname}님이 문을 열어주었습니다! 집 안으로 이동합니다.`
+          });
+          switchRoom(visitorSocket, visitorPlayer, `house:${player.id}`, HOUSE_INTERIOR.spawnX, HOUSE_INTERIOR.spawnY);
+        }
+      } else {
+        io.to(visitorSocketId).emit('notice', {
+          type: 'info',
+          message: `${player.nickname}님이 지금은 방문이 어렵다고 전했습니다.`
+        });
+      }
+    });
+
+    // 다른 주민을 내 집으로 초대
+    socket.on('house:invite', (payload) => {
+      const targetId = store.sanitizeId(payload && payload.targetId);
+      if (!targetId || targetId === player.id) return;
+      const targetSocketId = userSockets.get(targetId);
+      if (!targetSocketId) {
+        socket.emit('notice', { type: 'warn', message: '상대방이 현재 오프라인입니다.' });
+        return;
+      }
+      grantHousePass(player.id, targetId);
+      io.to(targetSocketId).emit('house:invited', {
+        ownerId: player.id,
+        ownerName: player.nickname
+      });
+      socket.emit('notice', { type: 'info', message: `${targetId}님에게 집 초대장을 보냈습니다.` });
+    });
+
+    // 집 설정 변경 (잠금/공개, 집 이름, 지붕색, 벽지)
+    socket.on('house:update', (payload) => {
+      if (!payload || typeof payload !== 'object') return;
+      const updated = store.updateHouse(player.id, payload);
+      if (!updated) return;
+      broadcastHouses();
+      io.to(`house:${player.id}`).emit('house:updated', {
+        ownerId: updated.id,
+        ownerName: updated.nickname,
+        ...updated.house
+      });
+      socket.emit('notice', { type: 'success', message: '집 설정이 저장되었습니다.' });
+    });
+
+    // 아바타 커스터마이징 변경
+    socket.on('avatar:update', (payload) => {
+      if (!payload || typeof payload !== 'object') return;
+      const updated = store.updateAvatar(player.id, payload);
+      if (!updated) return;
+      player.nickname = updated.nickname;
+      player.avatar = updated.avatar;
+      io.to(player.roomId).emit('player:updated', serializePlayer(player));
+      broadcastOnlineList();
+      broadcastHouses();
+      socket.emit('notice', { type: 'success', message: '아바타 외형이 업데이트되었습니다.' });
+    });
+
+    // 채팅 & 귓속말
+    socket.on('chat:send', (payload) => {
+      if (!payload || typeof payload !== 'object') return;
+      const now = Date.now();
+      if (now - player.lastChatAt < 250) return;
+      player.lastChatAt = now;
+
+      const rawText = String(payload.message || '').trim().slice(0, 140);
+      if (!rawText) return;
+
+      // 귓속말 형식 지원: /w targetId 메시지 또는 payload.targetId 지정
+      let targetId = payload.targetId ? store.sanitizeId(payload.targetId) : null;
+      let text = rawText;
+
+      if (!targetId && rawText.startsWith('/w ')) {
+        const parts = rawText.slice(3).trim().split(/\s+/);
+        if (parts.length >= 2) {
+          targetId = store.sanitizeId(parts[0]);
+          text = parts.slice(1).join(' ');
+        }
+      }
+
+      if (targetId) {
+        if (targetId === player.id) {
+          socket.emit('notice', { type: 'info', message: '자기 자신에게는 귓속말을 보낼 수 없습니다.' });
+          return;
+        }
+        const targetSocketId = userSockets.get(targetId);
+        const targetPlayer = players.get(targetId);
+        if (!targetSocketId || !targetPlayer) {
+          socket.emit('notice', { type: 'warn', message: `'${targetId}'님은 현재 접속 중이 아닙니다.` });
+          return;
+        }
+        const msg = {
+          id: `w-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          kind: 'whisper',
+          senderId: player.id,
+          senderName: player.nickname,
+          targetId: targetPlayer.id,
+          targetName: targetPlayer.nickname,
+          message: text,
+          timestamp: Date.now()
+        };
+        socket.emit('chat:message', msg);
+        io.to(targetSocketId).emit('chat:message', msg);
+        return;
+      }
+
+      const msg = {
+        id: `c-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        kind: 'room',
+        roomId: player.roomId,
+        senderId: player.id,
+        senderName: player.nickname,
+        message: text,
+        timestamp: Date.now()
+      };
+      io.to(player.roomId).emit('chat:message', msg);
+    });
+
+    // 이모티콘 감정 표현
+    socket.on('player:emote', (payload) => {
+      const emote = payload && payload.emote;
+      if (!ALLOWED_EMOTES.has(emote)) return;
+      io.to(player.roomId).emit('player:emoted', {
+        id: player.id,
+        emote,
+        timestamp: Date.now()
+      });
+    });
+
+    // 이웃과 인사(하이파이브) 상호작용
+    socket.on('interact:greet', (payload) => {
+      const targetId = store.sanitizeId(payload && payload.targetId);
+      const target = players.get(targetId);
+      if (!target || target.id === player.id || target.roomId !== player.roomId) return;
+
+      if (distance(player.x, player.y, target.x, target.y) > 220) {
+        socket.emit('notice', { type: 'info', message: '조금 더 가까이 다가가서 인사해 보세요!' });
+        return;
+      }
+
+      io.to(player.roomId).emit('player:emoted', { id: player.id, emote: 'wave', timestamp: Date.now() });
+      io.to(player.roomId).emit('player:emoted', { id: target.id, emote: 'heart', timestamp: Date.now() });
+      io.to(player.roomId).emit('chat:message', {
+        id: `sys-${Date.now()}`,
+        kind: 'system',
+        message: `👋 ${player.nickname}님과 ${target.nickname}님이 반갑게 인사했습니다!`,
+        timestamp: Date.now()
+      });
+    });
+
+    // 가위바위보 미니게임 신청
+    socket.on('rps:challenge', (payload) => {
+      const targetId = store.sanitizeId(payload && payload.targetId);
+      const target = players.get(targetId);
+      const targetSocketId = userSockets.get(targetId);
+      if (!target || !targetSocketId || target.id === player.id) {
+        socket.emit('notice', { type: 'warn', message: '상대방을 찾을 수 없습니다.' });
+        return;
+      }
+      if (target.roomId !== player.roomId) {
+        socket.emit('notice', { type: 'info', message: '같은 공간에 있는 이웃에게만 신청할 수 있습니다.' });
+        return;
+      }
+
+      const gameId = `rps-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      rpsGames.set(gameId, {
+        id: gameId,
+        roomId: player.roomId,
+        p1: { id: player.id, nickname: player.nickname },
+        p2: { id: target.id, nickname: target.nickname },
+        choices: {},
+        status: 'pending',
+        createdAt: Date.now()
+      });
+
+      io.to(targetSocketId).emit('rps:challenged', {
+        gameId,
+        fromId: player.id,
+        fromName: player.nickname
+      });
+      socket.emit('notice', { type: 'info', message: `${target.nickname}님에게 가위바위보를 신청했습니다.` });
+    });
+
+    // 가위바위보 수락/거절
+    socket.on('rps:respond', (payload) => {
+      if (!payload || typeof payload !== 'object') return;
+      const game = rpsGames.get(payload.gameId);
+      if (!game || game.status !== 'pending' || game.p2.id !== player.id) return;
+
+      const p1SocketId = userSockets.get(game.p1.id);
+      if (!payload.accept) {
+        rpsGames.delete(game.id);
+        if (p1SocketId) {
+          io.to(p1SocketId).emit('notice', { type: 'info', message: `${player.nickname}님이 가위바위보를 거절했습니다.` });
+        }
+        return;
+      }
+
+      game.status = 'playing';
+      const startPayload = {
+        gameId: game.id,
+        p1: game.p1,
+        p2: game.p2
+      };
+      if (p1SocketId) io.to(p1SocketId).emit('rps:started', startPayload);
+      socket.emit('rps:started', startPayload);
+    });
+
+    // 가위바위보 패 선택
+    socket.on('rps:pick', (payload) => {
+      if (!payload || typeof payload !== 'object') return;
+      const game = rpsGames.get(payload.gameId);
+      if (!game || game.status !== 'playing') return;
+      if (game.p1.id !== player.id && game.p2.id !== player.id) return;
+      if (!RPS_CHOICES.has(payload.choice)) return;
+
+      game.choices[player.id] = payload.choice;
+
+      if (game.choices[game.p1.id] && game.choices[game.p2.id]) {
+        const c1 = game.choices[game.p1.id];
+        const c2 = game.choices[game.p2.id];
+        const outcome = resolveRps(c1, c2);
+        const winnerId = outcome === 'p1' ? game.p1.id : outcome === 'p2' ? game.p2.id : null;
+        const winnerName = outcome === 'p1' ? game.p1.nickname : outcome === 'p2' ? game.p2.nickname : null;
+
+        const resultPayload = {
+          gameId: game.id,
+          p1: { ...game.p1, choice: c1 },
+          p2: { ...game.p2, choice: c2 },
+          outcome,
+          winnerId,
+          winnerName
+        };
+
+        const p1SocketId = userSockets.get(game.p1.id);
+        const p2SocketId = userSockets.get(game.p2.id);
+        if (p1SocketId) io.to(p1SocketId).emit('rps:result', resultPayload);
+        if (p2SocketId) io.to(p2SocketId).emit('rps:result', resultPayload);
+
+        const choiceEmoji = { rock: '✊', paper: '🖐️', scissors: '✌️' };
+        const summary = winnerName
+          ? `🎮 가위바위보 결과: ${game.p1.nickname}(${choiceEmoji[c1]}) vs ${game.p2.nickname}(${choiceEmoji[c2]}) → ${winnerName}님 승리!`
+          : `🎮 가위바위보 결과: ${game.p1.nickname}(${choiceEmoji[c1]}) vs ${game.p2.nickname}(${choiceEmoji[c2]}) → 무승부!`;
+
+        io.to(game.roomId).emit('chat:message', {
+          id: `rps-msg-${Date.now()}`,
+          kind: 'system',
+          message: summary,
+          timestamp: Date.now()
+        });
+        if (winnerId) {
+          io.to(game.roomId).emit('player:emoted', { id: winnerId, emote: 'clap', timestamp: Date.now() });
+        }
+
+        rpsGames.delete(game.id);
+      }
+    });
+
+    // 방명록(마을 게시판 / 집 방명록) 조회 및 작성
+    socket.on('guestbook:get', (payload) => {
+      const scope = payload && payload.scope === 'house' ? 'house' : 'town';
+      if (scope === 'town') {
+        socket.emit('guestbook:list', { scope: 'town', entries: store.getTownGuestbook() });
+      } else {
+        const ownerId = store.sanitizeId(payload && payload.ownerId);
+        socket.emit('guestbook:list', {
+          scope: 'house',
+          ownerId,
+          entries: store.getHouseGuestbook(ownerId)
+        });
+      }
+    });
+
+    socket.on('guestbook:add', (payload) => {
+      if (!payload || typeof payload !== 'object') return;
+      const scope = payload.scope === 'house' ? 'house' : 'town';
+      if (scope === 'town') {
+        const entry = store.addTownGuestbook(player.id, payload.message);
+        if (entry) {
+          io.to('town').emit('guestbook:list', { scope: 'town', entries: store.getTownGuestbook() });
+        }
+      } else {
+        const ownerId = store.sanitizeId(payload.ownerId);
+        const entry = store.addHouseGuestbook(ownerId, player.id, payload.message);
+        if (entry) {
+          io.to(`house:${ownerId}`).emit('guestbook:list', {
+            scope: 'house',
+            ownerId,
+            entries: store.getHouseGuestbook(ownerId)
+          });
+        }
+      }
+    });
+
+    socket.on('disconnect', () => {
+      // 이미 새 소켓으로 대체된 경우는 정리하지 않음
+      if (userSockets.get(user.id) === socket.id) {
+        userSockets.delete(user.id);
+        players.delete(user.id);
+        if (player.roomId) {
+          io.to(player.roomId).emit('player:left', { id: player.id });
+        }
+        broadcastOnlineList();
+      }
+    });
+  });
+}
+
+module.exports = { attachSocketHandlers };

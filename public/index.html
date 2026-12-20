@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#4f8a6e">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <title>마실 - 단독 주택가 가상공간</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./css/style.css">
+</head>
+<body>
+  <!-- 로그인 / 회원가입 화면 -->
+  <section id="authScreen" class="auth-screen">
+    <div class="auth-card">
+      <div class="brand-header">
+        <span class="brand-badge">🏡 단독 주택가 가상공간</span>
+        <h1>마실 (Masil)</h1>
+        <p>내 집에서 나와 이웃과 대화하고 교류해요</p>
+        <p id="modeBadge" style="margin-top:6px;font-size:11px;color:#4f8a6e;font-weight:700;">연결 모드 확인 중...</p>
+      </div>
+
+      <div class="auth-tabs">
+        <button id="tabLogin" class="auth-tab active" type="button">로그인</button>
+        <button id="tabRegister" class="auth-tab" type="button">새 주민 입주</button>
+      </div>
+
+      <form id="authForm">
+        <div class="field">
+          <label for="authId">아이디 (영문 소문자·숫자 3~16자)</label>
+          <input id="authId" type="text" autocomplete="username" placeholder="예: minsu01" required>
+        </div>
+
+        <div class="field">
+          <label for="authPassword">비밀번호 (4자 이상)</label>
+          <input id="authPassword" type="password" autocomplete="current-password" placeholder="비밀번호 입력" required>
+        </div>
+
+        <div id="registerFields" class="hidden">
+          <div class="field">
+            <label for="authNickname">닉네임</label>
+            <input id="authNickname" type="text" maxlength="12" placeholder="마을에서 사용할 이름">
+          </div>
+
+          <div class="avatar-preview-row">
+            <canvas id="avatarPreviewCanvas" class="avatar-preview-canvas" width="128" height="128"></canvas>
+            <div class="swatch-grid">
+              <div class="swatch-row" id="swatchHair">
+                <span class="swatch-label">머리</span>
+              </div>
+              <div class="swatch-row" id="swatchShirt">
+                <span class="swatch-label">상의</span>
+              </div>
+              <div class="swatch-row" id="swatchAcc">
+                <span class="swatch-label">소품</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <button id="authSubmitBtn" class="btn btn-primary btn-full" type="submit">입장하기</button>
+        <p id="authError" class="auth-error"></p>
+      </form>
+    </div>
+  </section>
+
+  <!-- 메인 가상공간 화면 -->
+  <main id="gameScreen" class="game-screen hidden">
+    <canvas id="worldCanvas"></canvas>
+
+    <!-- 상단 위치 및 메뉴 HUD -->
+    <header class="hud-top">
+      <div class="hud-pill location-box">
+        <div id="locationTitle" class="location-title">내 집</div>
+        <div id="locationSub" class="location-sub">접속 중...</div>
+      </div>
+
+      <div class="hud-actions">
+        <button id="btnNeighbors" class="icon-pill-btn" type="button">👥 <span id="onlineCount">1</span></button>
+        <button id="btnProfile" class="icon-pill-btn" type="button">🎨 아바타</button>
+        <button id="btnLogout" class="icon-pill-btn" type="button">나가기</button>
+      </div>
+    </header>
+
+    <!-- 공간 전환 및 집 관리 빠른 버튼 -->
+    <div class="hud-quick-bar">
+      <div class="hud-quick-group">
+        <button id="btnExitHouse" class="icon-pill-btn highlight hidden" type="button">🚪 주택가로 나가기</button>
+        <button id="btnGoHome" class="icon-pill-btn highlight hidden" type="button">🏠 내 집으로</button>
+      </div>
+      <div class="hud-quick-group">
+        <button id="btnHouseSettings" class="icon-pill-btn hidden" type="button">⚙️ 집 설정</button>
+      </div>
+    </div>
+
+    <!-- 알림 및 초인종/초대/게임 수락 토스트 -->
+    <div id="toastStack" class="toast-stack"></div>
+
+    <!-- 좌측 하단 가상 조이스틱 -->
+    <div id="joystickZone" class="joystick-zone" aria-label="이동 조이스틱">
+      <div id="joystickKnob" class="joystick-knob"></div>
+    </div>
+
+    <!-- 우측 하단 상호작용 버튼 + 이모티콘 -->
+    <div class="right-controls">
+      <button id="btnContextAction" class="context-action-btn hidden" type="button">상호작용</button>
+      <div class="emote-bar" aria-label="감정 표현">
+        <button class="emote-btn" data-emote="wave" type="button" title="인사">👋</button>
+        <button class="emote-btn" data-emote="heart" type="button" title="하트">❤️</button>
+        <button class="emote-btn" data-emote="laugh" type="button" title="웃음">😄</button>
+        <button class="emote-btn" data-emote="clap" type="button" title="박수">👏</button>
+        <button class="emote-btn" data-emote="coffee" type="button" title="커피">☕</button>
+      </div>
+    </div>
+
+    <!-- 하단 채팅 패널 -->
+    <section class="chat-panel">
+      <div id="chatLog" class="chat-log"></div>
+      <form id="chatForm" class="chat-input-row">
+        <button id="btnToggleChat" class="chat-toggle-btn" type="button" title="채팅 로그 접기/펼치기">💬</button>
+        <input id="chatInput" class="chat-input" type="text" maxlength="140" placeholder="메시지 입력 (귓속말: /w 아이디 내용)">
+        <button class="chat-send-btn" type="submit">전송</button>
+      </form>
+    </section>
+  </main>
+
+  <!-- 공통 모달 컨테이너 -->
+  <div id="modalBackdrop" class="modal-backdrop hidden">
+    <div id="modalSheet" class="modal-sheet"></div>
+  </div>
+
+  <script src="./js/worldData.js"></script>
+  <script src="./js/joystick.js"></script>
+  <script src="./js/renderer.js"></script>
+  <script src="./js/standaloneTransport.js"></script>
+  <script src="./js/app.js"></script>
+</body>
+</html>
