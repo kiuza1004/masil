@@ -38,6 +38,11 @@
           <input id="authPassword" type="password" autocomplete="current-password" placeholder="비밀번호 입력" required>
         </div>
 
+        <div id="channelField" class="field">
+          <label for="authChannel">동네 채널 코드 (같은 코드 입력 시 서로 만남)</label>
+          <input id="authChannel" type="text" maxlength="20" value="masil-public" placeholder="기본: masil-public">
+        </div>
+
         <div id="registerFields" class="hidden">
           <div class="field">
             <label for="authNickname">닉네임</label>
@@ -87,7 +92,7 @@
     <!-- 공간 전환 및 집 관리 빠른 버튼 -->
     <div class="hud-quick-bar">
       <div class="hud-quick-group">
-        <button id="btnExitHouse" class="icon-pill-btn highlight hidden" type="button">🚪 주택가로 나가기</button>
+        <button id="btnExitHouse" class="icon-pill-btn highlight hidden" type="button">🚪 도시(주택가)로 나가기</button>
         <button id="btnGoHome" class="icon-pill-btn highlight hidden" type="button">🏠 내 집으로</button>
       </div>
       <div class="hud-quick-group">
@@ -120,7 +125,8 @@
       <div id="chatLog" class="chat-log"></div>
       <form id="chatForm" class="chat-input-row">
         <button id="btnToggleChat" class="chat-toggle-btn" type="button" title="채팅 로그 접기/펼치기">💬</button>
-        <input id="chatInput" class="chat-input" type="text" maxlength="140" placeholder="메시지 입력 (귓속말: /w 아이디 내용)">
+        <button id="btnChatScope" class="chat-scope-btn" type="button" title="전체 채팅 / 현재 공간 채팅 전환">📢 전체</button>
+        <input id="chatInput" class="chat-input" type="text" maxlength="140" placeholder="메시지 입력 (/w 아이디 내용)">
         <button class="chat-send-btn" type="submit">전송</button>
       </form>
     </section>
@@ -134,6 +140,7 @@
   <script src="./js/worldData.js"></script>
   <script src="./js/joystick.js"></script>
   <script src="./js/renderer.js"></script>
+  <script src="./js/mqttMini.js"></script>
   <script src="./js/standaloneTransport.js"></script>
   <script src="./js/app.js"></script>
 </body>

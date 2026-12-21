@@ -563,6 +563,28 @@ html, body {
   flex-shrink: 0;
 }
 
+.chat-scope-btn {
+  height: 44px;
+  padding: 0 9px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--primary-dark);
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.chat-scope-btn.room-only {
+  color: var(--muted);
+}
+
+.chat-item-global {
+  color: #b7f5d2;
+}
+
 .chat-input {
   flex: 1;
   height: 44px;

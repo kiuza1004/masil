@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * 2D HTML5 Canvas 가상공간 렌더러 (단독 주택가 마을 + 단독 주택 실내 + 아바타/말풍선/이모티콘)
+ * 2D HTML5 Canvas 가상공간 렌더러 (단독 주택가 도시 + 단독 주택 실내 + 미니맵 + 아바타/말풍선/이모티콘)
  */
 window.MasilRenderer = (function () {
   const { TOWN_CONFIG, HOUSE_INTERIOR, WALLPAPER_MAP, EMOTE_EMOJI } = window.MasilWorld;
@@ -126,44 +126,96 @@ window.MasilRenderer = (function () {
 
   function createRenderer(canvas) {
     const ctx = canvas.getContext('2d');
-    const camera = { x: 0, y: 0, zoom: 1 };
+    const camera = { x: HOUSE_INTERIOR.spawnX, y: HOUSE_INTERIOR.spawnY, zoom: 1 };
+    let lastDpr = 0;
 
     function resize() {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const rect = canvas.getBoundingClientRect();
+      if (rect.width < 2 || rect.height < 2) return;
       canvas.width = Math.max(1, Math.floor(rect.width * dpr));
       canvas.height = Math.max(1, Math.floor(rect.height * dpr));
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       camera.zoom = rect.width < 480 ? 0.92 : 1;
+      lastDpr = dpr;
+    }
+
+    function snapCamera(x, y) {
+      if (Number.isFinite(x) && Number.isFinite(y)) {
+        camera.x = x;
+        camera.y = y;
+      }
     }
 
     function screenToWorld(clientX, clientY) {
       const rect = canvas.getBoundingClientRect();
       const sx = clientX - rect.left;
       const sy = clientY - rect.top;
+      const cx = Number.isFinite(camera.x) ? camera.x : 0;
+      const cy = Number.isFinite(camera.y) ? camera.y : 0;
       return {
-        x: (sx - rect.width / 2) / camera.zoom + camera.x,
-        y: (sy - rect.height / 2) / camera.zoom + camera.y
+        x: (sx - rect.width / 2) / camera.zoom + cx,
+        y: (sy - rect.height / 2) / camera.zoom + cy
       };
     }
 
     function drawTree(x, y) {
       ctx.fillStyle = 'rgba(0,0,0,0.12)';
       ctx.beginPath();
-      ctx.ellipse(x, y + 18, 22, 10, 0, 0, Math.PI * 2);
+      ctx.ellipse(x, y + 18, 20, 9, 0, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.fillStyle = '#7f5539';
-      roundRect(ctx, x - 6, y - 4, 12, 22, 4);
+      roundRect(ctx, x - 5, y - 4, 10, 22, 4);
       ctx.fill();
 
       ctx.fillStyle = '#5c946e';
       ctx.beginPath();
-      ctx.arc(x, y - 16, 22, 0, Math.PI * 2);
+      ctx.arc(x, y - 16, 20, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = '#73ab84';
       ctx.beginPath();
-      ctx.arc(x - 6, y - 22, 13, 0, Math.PI * 2);
+      ctx.arc(x - 5, y - 22, 12, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    function drawCommercialBuilding(b) {
+      // 마당/테라스 바닥
+      ctx.fillStyle = '#ebe3d3';
+      roundRect(ctx, b.x - 14, b.y - 10, b.width + 28, b.height + 52, 14);
+      ctx.fill();
+
+      // 그림자
+      ctx.fillStyle = 'rgba(30, 40, 32, 0.14)';
+      roundRect(ctx, b.x + 8, b.y + 10, b.width, b.height, 12);
+      ctx.fill();
+
+      // 건물 외벽
+      ctx.fillStyle = b.type === 'cafe' ? '#fff7eb' : '#f4f9ff';
+      roundRect(ctx, b.x, b.y + 28, b.width, b.height - 28, 10);
+      ctx.fill();
+      ctx.strokeStyle = '#cbbca6';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // 어닝/지붕
+      ctx.fillStyle = b.type === 'cafe' ? '#8c5a3c' : '#3a7ca5';
+      roundRect(ctx, b.x - 6, b.y, b.width + 12, 44, 10);
+      ctx.fill();
+
+      // 간판
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 13px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(b.type === 'cafe' ? '☕ 마실 카페' : '🏪 동네 편의점', b.x + b.width / 2, b.y + 22);
+
+      // 유리창 & 출입구
+      ctx.fillStyle = '#a7d7ef';
+      roundRect(ctx, b.x + 18, b.y + 62, 74, 46, 6);
+      ctx.fill();
+      ctx.fillStyle = '#6f4e37';
+      roundRect(ctx, b.x + 114, b.y + 70, 46, 78, 6);
       ctx.fill();
     }
 
@@ -173,7 +225,7 @@ window.MasilRenderer = (function () {
 
       // 마당 잔디 울타리
       ctx.fillStyle = isMine ? '#d6ebd0' : '#dfebd7';
-      roundRect(ctx, lot.x - 18, lot.y - 14, lot.width + 36, lot.height + 46, 16);
+      roundRect(ctx, lot.x - 14, lot.y - 12, lot.width + 28, lot.height + 42, 16);
       ctx.fill();
       ctx.strokeStyle = isMine ? '#4f8a6e' : '#b7c8ae';
       ctx.lineWidth = isMine ? 3 : 2;
@@ -181,12 +233,12 @@ window.MasilRenderer = (function () {
 
       // 집 그림자
       ctx.fillStyle = 'rgba(30, 40, 32, 0.14)';
-      roundRect(ctx, lot.x + 8, lot.y + 12, lot.width, lot.height, 12);
+      roundRect(ctx, lot.x + 6, lot.y + 10, lot.width, lot.height, 12);
       ctx.fill();
 
       // 외벽
       ctx.fillStyle = '#fffaf0';
-      roundRect(ctx, lot.x, lot.y + 42, lot.width, lot.height - 42, 10);
+      roundRect(ctx, lot.x, lot.y + 38, lot.width, lot.height - 38, 10);
       ctx.fill();
       ctx.strokeStyle = '#d4c6b2';
       ctx.lineWidth = 2;
@@ -195,9 +247,9 @@ window.MasilRenderer = (function () {
       // 지붕
       ctx.fillStyle = house.roofColor || '#e06d53';
       ctx.beginPath();
-      ctx.moveTo(lot.x - 10, lot.y + 52);
-      ctx.lineTo(lot.x + lot.width / 2, lot.y - 6);
-      ctx.lineTo(lot.x + lot.width + 10, lot.y + 52);
+      ctx.moveTo(lot.x - 8, lot.y + 48);
+      ctx.lineTo(lot.x + lot.width / 2, lot.y - 4);
+      ctx.lineTo(lot.x + lot.width + 8, lot.y + 48);
       ctx.closePath();
       ctx.fill();
       ctx.strokeStyle = 'rgba(0,0,0,0.18)';
@@ -206,18 +258,18 @@ window.MasilRenderer = (function () {
 
       // 창문 2개
       ctx.fillStyle = '#9dd0ec';
-      roundRect(ctx, lot.x + 26, lot.y + 74, 42, 34, 6);
+      roundRect(ctx, lot.x + 20, lot.y + 68, 36, 30, 6);
       ctx.fill();
-      roundRect(ctx, lot.x + lot.width - 68, lot.y + 74, 42, 34, 6);
+      roundRect(ctx, lot.x + lot.width - 56, lot.y + 68, 36, 30, 6);
       ctx.fill();
       ctx.strokeStyle = '#fff';
       ctx.lineWidth = 2.5;
-      ctx.strokeRect(lot.x + 26, lot.y + 74, 42, 34);
-      ctx.strokeRect(lot.x + lot.width - 68, lot.y + 74, 42, 34);
+      ctx.strokeRect(lot.x + 20, lot.y + 68, 36, 30);
+      ctx.strokeRect(lot.x + lot.width - 56, lot.y + 68, 36, 30);
 
       // 현관문
-      const doorW = 40;
-      const doorH = 54;
+      const doorW = 36;
+      const doorH = 48;
       const dx = lot.x + lot.width / 2 - doorW / 2;
       const dy = lot.y + lot.height - doorH;
       ctx.fillStyle = house.isOpen ? '#8b5e3c' : '#5e4b45';
@@ -225,7 +277,7 @@ window.MasilRenderer = (function () {
       ctx.fill();
       ctx.fillStyle = '#f2d06b';
       ctx.beginPath();
-      ctx.arc(dx + doorW - 9, dy + 28, 3.5, 0, Math.PI * 2);
+      ctx.arc(dx + doorW - 8, dy + 25, 3, 0, Math.PI * 2);
       ctx.fill();
 
       // 대문 앞 발판 하이라이트
@@ -233,25 +285,29 @@ window.MasilRenderer = (function () {
         ctx.strokeStyle = '#e06d53';
         ctx.lineWidth = 3;
         ctx.beginPath();
-        ctx.arc(lot.doorX, lot.doorY, 26, 0, Math.PI * 2);
+        ctx.arc(lot.doorX, lot.doorY, 24, 0, Math.PI * 2);
         ctx.stroke();
       }
 
-      // 문패 (집 이름 + 공개 상태)
+      // 주소 + 문패
+      ctx.fillStyle = '#5c665f';
+      ctx.font = 'bold 10px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(lot.address || '', lot.x + lot.width / 2, lot.y + 54);
+
       const label = `${house.isOpen ? '🔓' : '🔒'} ${house.title}`;
-      ctx.font = 'bold 12px sans-serif';
+      ctx.font = 'bold 11px sans-serif';
       const tw = ctx.measureText(label).width;
-      const pillW = tw + 18;
+      const pillW = tw + 16;
       const px = lot.x + lot.width / 2 - pillW / 2;
-      const py = lot.y + lot.height + 8;
+      const py = lot.y + lot.height + 6;
 
       ctx.fillStyle = isMine ? '#4f8a6e' : 'rgba(39, 48, 42, 0.85)';
-      roundRect(ctx, px, py, pillW, 22, 11);
+      roundRect(ctx, px, py, pillW, 21, 10);
       ctx.fill();
 
       ctx.fillStyle = '#fff';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
       ctx.fillText(label, lot.x + lot.width / 2, py + 11);
     }
 
@@ -260,29 +316,49 @@ window.MasilRenderer = (function () {
       ctx.fillStyle = '#cfe4c2';
       ctx.fillRect(0, 0, TOWN_CONFIG.width, TOWN_CONFIG.height);
 
-      // 단독 주택가 가로수길(도로)
-      ctx.fillStyle = '#e7decb';
-      ctx.fillRect(0, 348, TOWN_CONFIG.width, 84); // 북쪽 도로
-      ctx.fillRect(0, 768, TOWN_CONFIG.width, 84); // 남쪽 도로
-      ctx.fillRect(390, 0, 70, TOWN_CONFIG.height);
-      ctx.fillRect(1140, 0, 70, TOWN_CONFIG.height);
+      // 인도(보도블록)
+      ctx.fillStyle = '#efe7d6';
+      ctx.fillRect(0, 296, TOWN_CONFIG.width, 118); // 북쪽 보도+도로
+      ctx.fillRect(0, 886, TOWN_CONFIG.width, 118); // 남쪽 보도+도로
+      ctx.fillRect(284, 0, 82, TOWN_CONFIG.height); // 서쪽 세로 도로
+      ctx.fillRect(1404, 0, 82, TOWN_CONFIG.height); // 동쪽 세로 도로
 
-      // 도로 중앙 점선
-      ctx.strokeStyle = '#fffdf7';
+      // 아스팔트 도로
+      ctx.fillStyle = '#6c757d';
+      ctx.fillRect(0, 316, TOWN_CONFIG.width, 78);
+      ctx.fillRect(0, 906, TOWN_CONFIG.width, 78);
+      ctx.fillRect(298, 0, 54, TOWN_CONFIG.height);
+      ctx.fillRect(1418, 0, 54, TOWN_CONFIG.height);
+
+      // 도로 중앙 차선 (노란 점선)
+      ctx.strokeStyle = '#f4d35e';
       ctx.lineWidth = 3;
-      ctx.setLineDash([16, 14]);
+      ctx.setLineDash([18, 16]);
       ctx.beginPath();
-      ctx.moveTo(0, 390);
-      ctx.lineTo(TOWN_CONFIG.width, 390);
-      ctx.moveTo(0, 810);
-      ctx.lineTo(TOWN_CONFIG.width, 810);
+      ctx.moveTo(0, 355);
+      ctx.lineTo(TOWN_CONFIG.width, 355);
+      ctx.moveTo(0, 945);
+      ctx.lineTo(TOWN_CONFIG.width, 945);
+      ctx.moveTo(325, 0);
+      ctx.lineTo(325, TOWN_CONFIG.height);
+      ctx.moveTo(1445, 0);
+      ctx.lineTo(1445, TOWN_CONFIG.height);
       ctx.stroke();
       ctx.setLineDash([]);
+
+      // 횡단보도
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+      for (const cx of [620, 900, 1180]) {
+        for (let i = 0; i < 4; i += 1) {
+          ctx.fillRect(cx - 22 + i * 12, 322, 7, 66);
+          ctx.fillRect(cx - 22 + i * 12, 912, 7, 66);
+        }
+      }
 
       // 중앙 공원 광장
       const park = TOWN_CONFIG.park;
       ctx.fillStyle = '#b9d8ad';
-      roundRect(ctx, park.x, park.y, park.width, park.height, 30);
+      roundRect(ctx, park.x, park.y, park.width, park.height, 34);
       ctx.fill();
       ctx.strokeStyle = '#97bf8b';
       ctx.lineWidth = 3;
@@ -291,7 +367,7 @@ window.MasilRenderer = (function () {
       // 광장 바닥 돌길
       ctx.fillStyle = '#ede5d6';
       ctx.beginPath();
-      ctx.arc(park.fountain.x, park.fountain.y, 102, 0, Math.PI * 2);
+      ctx.arc(park.fountain.x, park.fountain.y, 128, 0, Math.PI * 2);
       ctx.fill();
 
       // 중앙 분수대
@@ -302,44 +378,48 @@ window.MasilRenderer = (function () {
       ctx.fill();
       ctx.fillStyle = '#79c2e3';
       ctx.beginPath();
-      ctx.arc(f.x, f.y, f.radius - 9, 0, Math.PI * 2);
+      ctx.arc(f.x, f.y, f.radius - 10, 0, Math.PI * 2);
       ctx.fill();
-      // 물결 애니메이션
-      const ripple = 14 + Math.sin(animTick * 0.08) * 6;
-      ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+      const ripple = 14 + Math.sin(animTick * 0.08) * 7;
+      ctx.strokeStyle = 'rgba(255,255,255,0.75)';
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(f.x, f.y, ripple, 0, Math.PI * 2);
       ctx.stroke();
+
+      // 상가 건물 (마실 카페, 동네 편의점)
+      for (const b of TOWN_CONFIG.buildings) {
+        drawCommercialBuilding(b);
+      }
 
       // 공용 오브젝트 (마을 게시판, 공원 벤치)
       for (const obj of TOWN_CONFIG.objects) {
         const isNear = state.activeAction && state.activeAction.objectId === obj.id;
         if (obj.type === 'board') {
           ctx.fillStyle = '#7f5539';
-          ctx.fillRect(obj.x - 32, obj.y - 26, 64, 38);
+          ctx.fillRect(obj.x - 36, obj.y - 28, 72, 42);
           ctx.fillStyle = '#f5e8cf';
-          ctx.fillRect(obj.x - 27, obj.y - 21, 54, 28);
+          ctx.fillRect(obj.x - 31, obj.y - 23, 62, 32);
           ctx.fillStyle = '#8d6e63';
-          ctx.fillRect(obj.x - 24, obj.y + 12, 6, 12);
-          ctx.fillRect(obj.x + 18, obj.y + 12, 6, 12);
+          ctx.fillRect(obj.x - 26, obj.y + 14, 6, 12);
+          ctx.fillRect(obj.x + 20, obj.y + 14, 6, 12);
           ctx.fillStyle = '#4a3728';
-          ctx.font = 'bold 10px sans-serif';
+          ctx.font = 'bold 11px sans-serif';
           ctx.textAlign = 'center';
-          ctx.fillText('마을게시판', obj.x, obj.y - 4);
+          ctx.fillText('마을게시판', obj.x, obj.y - 5);
         } else if (obj.type === 'bench') {
           ctx.fillStyle = '#a47148';
-          roundRect(ctx, obj.x - 26, obj.y - 10, 52, 20, 5);
+          roundRect(ctx, obj.x - 28, obj.y - 10, 56, 20, 5);
           ctx.fill();
           ctx.fillStyle = '#7f5539';
-          roundRect(ctx, obj.x - 26, obj.y - 16, 52, 7, 3);
+          roundRect(ctx, obj.x - 28, obj.y - 16, 56, 7, 3);
           ctx.fill();
         }
         if (isNear) {
           ctx.strokeStyle = '#e06d53';
           ctx.lineWidth = 2.5;
           ctx.beginPath();
-          ctx.arc(obj.x, obj.y, 34, 0, Math.PI * 2);
+          ctx.arc(obj.x, obj.y, 36, 0, Math.PI * 2);
           ctx.stroke();
         }
       }
@@ -356,15 +436,20 @@ window.MasilRenderer = (function () {
       }
     }
 
-    function drawHouseInterior(state) {
+    function drawHouseInterior(state, animTick) {
       const meta = state.houseMeta || {};
       const wp = WALLPAPER_MAP[meta.wallpaperId] || WALLPAPER_MAP.cream;
       const w = HOUSE_INTERIOR.width;
       const h = HOUSE_INTERIOR.height;
 
-      // 바깥 어두운 배경
-      ctx.fillStyle = '#333b35';
-      ctx.fillRect(-600, -600, w + 1200, h + 1200);
+      // 집 바깥 정원 & 주택가 도로 미리보기 (답답한 검정 배경 제거)
+      ctx.fillStyle = '#cfe4c2';
+      ctx.fillRect(-700, -700, w + 1400, h + 1400);
+      ctx.fillStyle = '#e7decb';
+      ctx.fillRect(-700, h + 30, w + 1400, 120);
+      ctx.fillStyle = '#b9d8ad';
+      roundRect(ctx, -18, -18, w + 36, h + 46, 26);
+      ctx.fill();
 
       // 실내 바닥 (원목 마루)
       ctx.fillStyle = wp.floor;
@@ -385,8 +470,8 @@ window.MasilRenderer = (function () {
       ctx.fillStyle = wp.wall;
       roundRect(ctx, 24, 24, w - 48, 86, 14);
       ctx.fill();
-      ctx.strokeStyle = '#b9aa95';
-      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#9c8a72';
+      ctx.lineWidth = 5;
       roundRect(ctx, 24, 24, w - 48, h - 48, 18);
       ctx.stroke();
 
@@ -421,7 +506,6 @@ window.MasilRenderer = (function () {
       ctx.fillStyle = '#a47148';
       roundRect(ctx, 305, 268, 110, 58, 10);
       ctx.fill();
-      // 테이블 위 커피잔
       ctx.fillStyle = '#fff';
       ctx.beginPath();
       ctx.arc(342, 294, 8, 0, Math.PI * 2);
@@ -460,23 +544,70 @@ window.MasilRenderer = (function () {
       ctx.arc(638, 428, 13, 0, Math.PI * 2);
       ctx.fill();
 
-      // 현관문 (밖으로 나가기)
+      // 현관문 (밖으로 나가기 안내 강조)
       const door = HOUSE_INTERIOR.exitDoor;
-      ctx.fillStyle = '#d4a373';
-      roundRect(ctx, door.x - 42, door.y - 16, 84, 34, 8);
+      const bounce = Math.sin(animTick * 0.12) * 3;
+      ctx.fillStyle = '#e06d53';
+      roundRect(ctx, door.x - 62, door.y - 20, 124, 40, 10);
       ctx.fill();
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
       ctx.fillStyle = '#fff';
       ctx.font = 'bold 12px sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('🚪 현관문', door.x, door.y + 5);
+      ctx.textBaseline = 'middle';
+      ctx.fillText('🚪 도시로 나가기', door.x, door.y);
 
-      if (state.activeAction && state.activeAction.type === 'exit_house') {
-        ctx.strokeStyle = '#e06d53';
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.arc(door.x, door.y, 44, 0, Math.PI * 2);
-        ctx.stroke();
+      ctx.fillStyle = '#e06d53';
+      ctx.font = 'bold 12px sans-serif';
+      ctx.fillText('▼ 여기를 탭하면 밖으로 나가요', door.x, door.y - 34 + bounce);
+    }
+
+    function drawMinimap(state, vw) {
+      if (state.roomId !== 'town') return;
+      const mw = 108;
+      const mh = 78;
+      const mx = vw - mw - 10;
+      const my = 104;
+
+      ctx.save();
+      ctx.fillStyle = 'rgba(255, 253, 249, 0.88)';
+      ctx.strokeStyle = '#c8bca8';
+      ctx.lineWidth = 1.5;
+      roundRect(ctx, mx, my, mw, mh, 10);
+      ctx.fill();
+      ctx.stroke();
+
+      const sx = mw / TOWN_CONFIG.width;
+      const sy = mh / TOWN_CONFIG.height;
+
+      // 도로 선
+      ctx.fillStyle = 'rgba(108, 117, 125, 0.35)';
+      ctx.fillRect(mx, my + 316 * sy, mw, 78 * sy);
+      ctx.fillRect(mx, my + 906 * sy, mw, 78 * sy);
+
+      // 중앙 공원
+      const p = TOWN_CONFIG.park;
+      ctx.fillStyle = 'rgba(151, 191, 139, 0.55)';
+      ctx.fillRect(mx + p.x * sx, my + p.y * sy, p.width * sx, p.height * sy);
+
+      // 집들
+      for (const h of state.houses) {
+        ctx.fillStyle = h.ownerId === state.user.id ? '#4f8a6e' : '#9c8a72';
+        ctx.fillRect(mx + h.lot.x * sx, my + h.lot.y * sy, Math.max(4, h.lot.width * sx), Math.max(4, h.lot.height * sy));
       }
+
+      // 플레이어들
+      for (const pl of state.players.values()) {
+        if (!Number.isFinite(pl.renderX) || !Number.isFinite(pl.renderY)) continue;
+        ctx.fillStyle = pl.id === state.user.id ? '#1f8a4c' : '#e06d53';
+        ctx.beginPath();
+        ctx.arc(mx + pl.renderX * sx, my + pl.renderY * sy, pl.id === state.user.id ? 3.5 : 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
     }
 
     function drawSpeechBubble(x, y, text) {
@@ -512,11 +643,22 @@ window.MasilRenderer = (function () {
       const rect = canvas.getBoundingClientRect();
       const vw = rect.width;
       const vh = rect.height;
+      if (vw < 2 || vh < 2) return;
+
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      if (Math.abs(canvas.width - Math.floor(vw * dpr)) > 2 || Math.abs(canvas.height - Math.floor(vh * dpr)) > 2 || lastDpr !== dpr) {
+        resize();
+      }
 
       const self = state.players.get(state.user.id);
-      if (self) {
-        camera.x += (self.renderX - camera.x) * 0.14;
-        camera.y += (self.renderY - camera.y) * 0.14;
+      if (self && Number.isFinite(self.renderX) && Number.isFinite(self.renderY)) {
+        if (!Number.isFinite(camera.x) || !Number.isFinite(camera.y)) {
+          camera.x = self.renderX;
+          camera.y = self.renderY;
+        } else {
+          camera.x += (self.renderX - camera.x) * 0.16;
+          camera.y += (self.renderY - camera.y) * 0.16;
+        }
       }
 
       ctx.clearRect(0, 0, vw, vh);
@@ -528,11 +670,11 @@ window.MasilRenderer = (function () {
       if (state.roomId === 'town') {
         drawTown(state, animTick);
       } else {
-        drawHouseInterior(state);
+        drawHouseInterior(state, animTick);
       }
 
       // 탭 이동 목표 마커
-      if (state.moveTarget) {
+      if (state.moveTarget && Number.isFinite(state.moveTarget.x) && Number.isFinite(state.moveTarget.y)) {
         const pulse = 10 + Math.sin(animTick * 0.2) * 3;
         ctx.strokeStyle = 'rgba(79, 138, 110, 0.85)';
         ctx.lineWidth = 2.5;
@@ -542,7 +684,9 @@ window.MasilRenderer = (function () {
       }
 
       // Y축 정렬하여 아바타 그리기
-      const sortedPlayers = Array.from(state.players.values()).sort((a, b) => a.renderY - b.renderY);
+      const sortedPlayers = Array.from(state.players.values())
+        .filter((p) => Number.isFinite(p.renderX) && Number.isFinite(p.renderY))
+        .sort((a, b) => a.renderY - b.renderY);
       const now = Date.now();
 
       for (const p of sortedPlayers) {
@@ -588,12 +732,15 @@ window.MasilRenderer = (function () {
       }
 
       ctx.restore();
+
+      // 미니맵 (화면 우측 상단 HUD 아래)
+      drawMinimap(state, vw);
     }
 
     resize();
     window.addEventListener('resize', resize);
 
-    return { render, screenToWorld, resize, drawAvatarSprite };
+    return { render, screenToWorld, resize, snapCamera, drawAvatarSprite };
   }
 
   return { createRenderer, drawAvatarSprite };

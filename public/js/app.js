@@ -13,9 +13,12 @@
 
   const TOKEN_KEY = 'masil_auth_token_v1';
   const SERVER_URL_KEY = 'masil_server_url_v1';
+  const CHANNEL_KEY = 'masil_channel_code_v1';
 
   // DOM 요소
   const modeBadge = document.getElementById('modeBadge');
+  const channelField = document.getElementById('channelField');
+  const authChannelInput = document.getElementById('authChannel');
   const authScreen = document.getElementById('authScreen');
   const gameScreen = document.getElementById('gameScreen');
   const tabLogin = document.getElementById('tabLogin');
@@ -45,6 +48,7 @@
   const chatForm = document.getElementById('chatForm');
   const chatInput = document.getElementById('chatInput');
   const btnToggleChat = document.getElementById('btnToggleChat');
+  const btnChatScope = document.getElementById('btnChatScope');
   const modalBackdrop = document.getElementById('modalBackdrop');
   const modalSheet = document.getElementById('modalSheet');
 
@@ -52,6 +56,9 @@
   const state = {
     mode: 'detecting', // 'server' | 'standalone'
     serverBase: '',
+    channelCode: localStorage.getItem(CHANNEL_KEY) || 'masil-public',
+    transportStatus: 'local',
+    chatScope: 'global', // 'global' | 'room'
     authMode: 'login',
     draftAvatar: {
       skin: '#f6d1b8',
@@ -69,6 +76,9 @@
     onlineUsers: [],
     players: new Map(),
     moveTarget: null,
+    pendingExitHouse: false,
+    pendingEnterHouseId: null,
+    canvasDragging: false,
     selectedPlayerId: null,
     activeAction: null,
     activeRps: null,
@@ -226,6 +236,10 @@
     }
 
     if (state.mode === 'standalone') {
+      const ch = (authChannelInput && authChannelInput.value.trim()) || 'masil-public';
+      state.channelCode = ch;
+      localStorage.setItem(CHANNEL_KEY, ch);
+
       const result = state.authMode === 'register'
         ? window.MasilStandalone.register(payload)
         : window.MasilStandalone.login(payload);
@@ -270,9 +284,14 @@
     }
 
     const socket = state.mode === 'standalone'
-      ? window.MasilStandalone.createSocket(token)
+      ? window.MasilStandalone.createSocket(token, state.channelCode)
       : window.io(state.serverBase || undefined, { auth: { token } });
     state.socket = socket;
+
+    socket.on('transport:status', ({ status }) => {
+      state.transportStatus = status;
+      updateRoomHud();
+    });
 
     socket.on('auth:error', (data) => {
       showToast(data.message || '인증이 만료되었습니다.');
@@ -289,31 +308,50 @@
       state.houses = data.houses || [];
       state.houseMeta = data.houseMeta || null;
       state.moveTarget = null;
+      state.pendingExitHouse = false;
+      state.pendingEnterHouseId = null;
       state.selectedPlayerId = null;
       state.players.clear();
 
       (data.players || []).forEach((p) => {
+        const safeX = Number.isFinite(Number(p.x))
+          ? Number(p.x)
+          : (data.roomId === 'town' ? TOWN_CONFIG.spawnX : HOUSE_INTERIOR.spawnX);
+        const safeY = Number.isFinite(Number(p.y))
+          ? Number(p.y)
+          : (data.roomId === 'town' ? TOWN_CONFIG.spawnY : HOUSE_INTERIOR.spawnY);
         state.players.set(p.id, {
           ...p,
-          renderX: p.x,
-          renderY: p.y,
+          x: safeX,
+          y: safeY,
+          renderX: safeX,
+          renderY: safeY,
           bubble: null,
           emote: null
         });
       });
 
+      const self = state.players.get(state.user.id);
+      if (self) {
+        renderer.snapCamera(self.renderX, self.renderY);
+      }
+
       updateRoomHud();
       const where = data.roomId === 'town'
-        ? '단독 주택가 마을로 나왔습니다.'
-        : `${(data.houseMeta && data.houseMeta.title) || '주택'}에 입장했습니다.`;
+        ? '단독 주택가 도시에 나왔습니다! 조이스틱 또는 화면 터치로 이동하세요.'
+        : `${(data.houseMeta && data.houseMeta.title) || '내 집'}에 입장했습니다. 아래 문으로 나가면 도시로 이동해요.`;
       appendChatItem({ kind: 'system', message: `📍 ${where}` });
     });
 
     socket.on('player:joined', (p) => {
+      const safeX = Number.isFinite(Number(p.x)) ? Number(p.x) : 360;
+      const safeY = Number.isFinite(Number(p.y)) ? Number(p.y) : 360;
       state.players.set(p.id, {
         ...p,
-        renderX: p.x,
-        renderY: p.y,
+        x: safeX,
+        y: safeY,
+        renderX: safeX,
+        renderY: safeY,
         bubble: null,
         emote: null
       });
@@ -335,8 +373,8 @@
       const existing = state.players.get(p.id);
       if (!existing) return;
       if (p.id === state.user.id && p.pose !== 'sit') return;
-      existing.x = p.x;
-      existing.y = p.y;
+      if (Number.isFinite(Number(p.x))) existing.x = Number(p.x);
+      if (Number.isFinite(Number(p.y))) existing.y = Number(p.y);
       existing.dir = p.dir;
       existing.pose = p.pose;
       existing.seatId = p.seatId;
@@ -370,11 +408,12 @@
     socket.on('world:online', (list) => {
       state.onlineUsers = list || [];
       onlineCountEl.textContent = String(state.onlineUsers.length);
+      updateRoomHud();
     });
 
     socket.on('chat:message', (msg) => {
       appendChatItem(msg);
-      if (msg.kind === 'room' && msg.senderId) {
+      if ((msg.kind === 'room' || msg.kind === 'global') && msg.senderId) {
         const sender = state.players.get(msg.senderId);
         if (sender) {
           sender.bubble = { text: msg.message, expiresAt: Date.now() + 6000 };
@@ -477,6 +516,7 @@
   }
 
   function updateRoomHud() {
+    if (!state.user || !state.roomId) return;
     const isTown = state.roomId === 'town';
     const isMyHouse = state.roomId === `house:${state.user.id}`;
 
@@ -484,14 +524,20 @@
     btnGoHome.classList.toggle('hidden', isMyHouse);
     btnHouseSettings.classList.toggle('hidden', !isMyHouse);
 
+    const netTag = state.mode === 'server'
+      ? '🟢 서버'
+      : (state.transportStatus === 'connected' ? '🟢 온라인' : '🟡 연결 중');
+    const townPeerCount = state.onlineUsers.filter((u) => u.id !== state.user.id && u.roomId === 'town').length;
+
     if (isTown) {
-      locationTitle.textContent = '🌳 마실 단독 주택가';
-      locationSub.textContent = '이웃집 방문 · 중앙 공원 교류';
+      locationTitle.textContent = '🌳 마실 단독 주택가 도시';
+      locationSub.textContent = `${netTag} · 공원·카페·이웃집 교류`;
     } else {
       const meta = state.houseMeta || {};
-      const lockBadge = meta.isOpen ? '🔓 방문 허용' : '🔒 초인종 필요';
+      const lockBadge = meta.isOpen ? '🔓 열림' : '🔒 잠김';
+      const townHint = townPeerCount > 0 ? ` · 도시에 이웃 ${townPeerCount}명` : '';
       locationTitle.textContent = `🏡 ${meta.title || '단독 주택'}`;
-      locationSub.textContent = `${meta.address || ''} · ${lockBadge}`;
+      locationSub.textContent = `${netTag} · ${lockBadge}${townHint}`;
     }
   }
 
@@ -507,6 +553,10 @@
         ? `[귓속말 → ${msg.targetName}]`
         : `[귓속말 ← ${msg.senderName}]`;
       el.textContent = `${prefix} ${msg.message}`;
+    } else if (msg.kind === 'global') {
+      el.className = 'chat-item-global';
+      const roomTag = msg.roomId === 'town' ? '도시' : '집';
+      el.textContent = `[전체·${roomTag}] ${msg.senderName}: ${msg.message}`;
     } else {
       el.textContent = `${msg.senderName}: ${msg.message}`;
     }
@@ -521,13 +571,27 @@
     e.preventDefault();
     const text = chatInput.value.trim();
     if (!text || !state.socket) return;
-    state.socket.emit('chat:send', { message: text });
+    state.socket.emit('chat:send', { message: text, scope: state.chatScope });
     chatInput.value = '';
   });
 
   btnToggleChat.addEventListener('click', () => {
     chatLog.classList.toggle('collapsed');
   });
+
+  if (btnChatScope) {
+    btnChatScope.addEventListener('click', () => {
+      state.chatScope = state.chatScope === 'global' ? 'room' : 'global';
+      btnChatScope.textContent = state.chatScope === 'global' ? '📢 전체' : '💬 공간';
+      btnChatScope.classList.toggle('room-only', state.chatScope !== 'global');
+      showToast(
+        state.chatScope === 'global'
+          ? '📢 동네 전체 채팅 모드 (집 안과 도시 모두 대화 전달)'
+          : '💬 현재 공간 채팅 모드 (같은 공간 주민에게만 전달)',
+        2200
+      );
+    });
+  }
 
   // ===== 버튼 핸들러 =====
   btnExitHouse.addEventListener('click', () => {
@@ -589,7 +653,7 @@
     }
   });
 
-  // ===== 캔버스 탭: 아바타 선택 / 주택 선택 / 탭 이동 =====
+  // ===== 캔버스 탭 / 드래그: 아바타 선택 / 주택 선택 / 문 나가기 / 이동 =====
   worldCanvas.addEventListener('pointerdown', (e) => {
     if (!state.user || !state.roomId) return;
     const worldPos = renderer.screenToWorld(e.clientX, e.clientY);
@@ -597,14 +661,27 @@
     // 1. 다른 아바타를 탭했는지 확인
     for (const p of state.players.values()) {
       if (p.id === state.user.id) continue;
-      if (Math.hypot(p.renderX - worldPos.x, (p.renderY - 10) - worldPos.y) <= 34) {
+      if (Math.hypot(p.renderX - worldPos.x, (p.renderY - 10) - worldPos.y) <= 36) {
         state.selectedPlayerId = p.id;
+        state.pendingExitHouse = false;
+        state.pendingEnterHouseId = null;
         openPlayerInteractionModal(p);
         return;
       }
     }
 
-    // 2. 마을에서 특정 주택 대문/건물을 탭한 경우 그 대문 앞으로 이동
+    // 2. 집 실내에서 현관문(도시로 나가기)을 탭하면 문으로 걸어가서 자동 외출
+    if (state.roomId.startsWith('house:')) {
+      const door = HOUSE_INTERIOR.exitDoor;
+      if (Math.hypot(worldPos.x - door.x, worldPos.y - door.y) <= 68) {
+        state.selectedPlayerId = null;
+        state.pendingExitHouse = true;
+        state.moveTarget = { x: door.x, y: door.y - 12 };
+        return;
+      }
+    }
+
+    // 3. 마을에서 특정 주택 대문/건물을 탭한 경우 그 대문 앞으로 이동
     if (state.roomId === 'town') {
       for (const h of state.houses) {
         const lot = h.lot;
@@ -612,6 +689,8 @@
           worldPos.x >= lot.x && worldPos.x <= lot.x + lot.width &&
           worldPos.y >= lot.y && worldPos.y <= lot.y + lot.height
         ) {
+          state.pendingExitHouse = false;
+          state.pendingEnterHouseId = h.ownerId;
           state.moveTarget = { x: lot.doorX, y: lot.doorY };
           showToast(`${h.title} 대문으로 이동합니다.`, 1800);
           return;
@@ -619,9 +698,25 @@
       }
     }
 
-    // 3. 빈 공간 탭 -> 해당 좌표로 이동
+    // 4. 빈 공간 탭/드래그 -> 해당 좌표로 이동
     state.selectedPlayerId = null;
-    state.moveTarget = { x: worldPos.x, y: worldPos.y };
+    state.pendingExitHouse = false;
+    state.pendingEnterHouseId = null;
+    state.canvasDragging = true;
+    state.moveTarget = clampLocal(worldPos.x, worldPos.y);
+  });
+
+  worldCanvas.addEventListener('pointermove', (e) => {
+    if (!state.canvasDragging || !state.user || !state.roomId) return;
+    const worldPos = renderer.screenToWorld(e.clientX, e.clientY);
+    state.moveTarget = clampLocal(worldPos.x, worldPos.y);
+  });
+
+  window.addEventListener('pointerup', () => {
+    state.canvasDragging = false;
+  });
+  window.addEventListener('pointercancel', () => {
+    state.canvasDragging = false;
   });
 
   // ===== 모달들 =====
@@ -666,7 +761,7 @@
   function openNeighborsModal() {
     const itemsHtml = state.onlineUsers.map((u) => {
       const isMe = u.id === state.user.id;
-      const loc = u.roomId === 'town' ? '단독 주택가 마을' : `${u.roomId.slice('house:'.length)}의 집`;
+      const loc = u.roomId === 'town' ? '🌳 주택가 도시' : `🏡 ${u.roomId.slice('house:'.length)}의 집`;
       return `
         <div class="list-card">
           <div class="list-card-meta">
@@ -674,7 +769,8 @@
             <span class="list-card-sub">@${escapeHtml(u.id)} · ${escapeHtml(loc)}</span>
           </div>
           ${isMe ? '' : `
-            <div style="display:flex;gap:4px;">
+            <div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;">
+              <button class="btn btn-ghost btn-sm" data-whisper="${escapeHtml(u.id)}" type="button">귓속말</button>
               <button class="btn btn-ghost btn-sm" data-visit="${escapeHtml(u.id)}" type="button">집 방문</button>
               <button class="btn btn-primary btn-sm" data-invite="${escapeHtml(u.id)}" type="button">초대</button>
             </div>
@@ -691,6 +787,13 @@
       <div class="list-stack">${itemsHtml || '<p>접속 중인 이웃이 없습니다.</p>'}</div>
     `);
 
+    modalSheet.querySelectorAll('[data-whisper]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        closeModal();
+        chatInput.value = `/w ${btn.dataset.whisper} `;
+        chatInput.focus();
+      });
+    });
     modalSheet.querySelectorAll('[data-visit]').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.socket.emit('room:enter_house', { ownerId: btn.dataset.visit });
@@ -1036,6 +1139,8 @@
 
       if (vx !== 0 || vy !== 0) {
         state.moveTarget = null;
+        state.pendingExitHouse = false;
+        state.pendingEnterHouseId = null;
         moving = true;
       } else if (state.moveTarget) {
         const dx = state.moveTarget.x - self.x;
@@ -1047,6 +1152,14 @@
           moving = true;
         } else {
           state.moveTarget = null;
+          if (state.pendingExitHouse && state.roomId.startsWith('house:')) {
+            state.pendingExitHouse = false;
+            state.socket.emit('room:exit_house');
+          } else if (state.pendingEnterHouseId && state.roomId === 'town') {
+            const targetOwnerId = state.pendingEnterHouseId;
+            state.pendingEnterHouseId = null;
+            state.socket.emit('room:enter_house', { ownerId: targetOwnerId });
+          }
         }
       }
 
@@ -1129,6 +1242,7 @@
             if (typeof window.io === 'function') {
               state.mode = 'server';
               state.serverBase = base;
+              if (channelField) channelField.classList.add('hidden');
               if (modeBadge) {
                 modeBadge.textContent = base
                   ? `🟢 실시간 서버 연결됨 (${base})`
@@ -1145,8 +1259,10 @@
 
     state.mode = 'standalone';
     state.serverBase = '';
+    if (authChannelInput) authChannelInput.value = state.channelCode;
+    if (channelField) channelField.classList.remove('hidden');
     if (modeBadge) {
-      modeBadge.textContent = '🌐 웹 독립 실행 모드 (새 탭에서 다른 ID로 실시간 교류 가능)';
+      modeBadge.textContent = '🟢 실시간 웹 멀티플레이 모드 (다른 기기·브라우저 간 무료 실시간 연결)';
     }
   }
 
@@ -1154,7 +1270,9 @@
     initAuthSwatches();
 
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('./sw.js').catch(() => { /* ignore */ });
+      navigator.serviceWorker.register('./sw.js').then((reg) => {
+        if (reg && reg.update) reg.update().catch(() => {});
+      }).catch(() => { /* ignore */ });
     }
 
     await detectTransportMode();

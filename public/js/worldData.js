@@ -2,35 +2,58 @@
 
 window.MasilWorld = (function () {
   const TOWN_CONFIG = {
-    width: 1600,
-    height: 1200,
+    width: 1800,
+    height: 1300,
+    spawnX: 900,
+    spawnY: 710,
     park: {
-      x: 610,
-      y: 450,
-      width: 380,
-      height: 300,
-      fountain: { x: 800, y: 585, radius: 48 }
+      x: 520,
+      y: 460,
+      width: 760,
+      height: 380,
+      fountain: { x: 900, y: 645, radius: 52 }
     },
+    buildings: [
+      { id: 'cafe_masil', type: 'cafe', label: '마실 카페', x: 90, y: 510, width: 180, height: 150 },
+      { id: 'mart_masil', type: 'mart', label: '동네 편의점', x: 1500, y: 510, width: 180, height: 150 }
+    ],
     objects: [
-      { id: 'board_town', type: 'board', label: '마을 게시판', x: 800, y: 478, interactRadius: 72 },
-      { id: 'bench_1', type: 'bench', label: '공원 벤치', x: 675, y: 585, interactRadius: 56 },
-      { id: 'bench_2', type: 'bench', label: '공원 벤치', x: 925, y: 585, interactRadius: 56 },
-      { id: 'bench_3', type: 'bench', label: '남쪽 벤치', x: 800, y: 710, interactRadius: 56 }
+      { id: 'board_town', type: 'board', label: '마을 게시판', x: 900, y: 510, interactRadius: 76 },
+      { id: 'bench_1', type: 'bench', label: '공원 서쪽 벤치', x: 745, y: 645, interactRadius: 60 },
+      { id: 'bench_2', type: 'bench', label: '공원 동쪽 벤치', x: 1055, y: 645, interactRadius: 60 },
+      { id: 'bench_3', type: 'bench', label: '공원 남쪽 벤치', x: 900, y: 785, interactRadius: 60 },
+      { id: 'cafe_table', type: 'bench', label: '카페 야외석', x: 180, y: 695, interactRadius: 62 },
+      { id: 'mart_bench', type: 'bench', label: '편의점 쉼터', x: 1590, y: 695, interactRadius: 62 }
     ],
     trees: [
-      { x: 90, y: 390 }, { x: 375, y: 390 }, { x: 545, y: 390 },
-      { x: 1055, y: 390 }, { x: 1225, y: 390 }, { x: 1510, y: 390 },
-      { x: 90, y: 810 }, { x: 375, y: 810 }, { x: 545, y: 810 },
-      { x: 1055, y: 810 }, { x: 1225, y: 810 }, { x: 1510, y: 810 },
-      { x: 635, y: 475 }, { x: 965, y: 475 }, { x: 635, y: 725 }, { x: 965, y: 725 }
+      { x: 60, y: 345 }, { x: 400, y: 345 }, { x: 610, y: 345 }, { x: 890, y: 345 }, { x: 1170, y: 345 }, { x: 1380, y: 345 }, { x: 1730, y: 345 },
+      { x: 60, y: 945 }, { x: 400, y: 945 }, { x: 610, y: 945 }, { x: 890, y: 945 }, { x: 1170, y: 945 }, { x: 1380, y: 945 }, { x: 1730, y: 945 },
+      { x: 555, y: 495 }, { x: 1245, y: 495 }, { x: 555, y: 805 }, { x: 1245, y: 805 }
     ]
   };
+
+  const BASE_HOUSE_LOTS = [
+    { lotIndex: 0, address: '마실길 101호', x: 90, y: 90, width: 190, height: 160, doorX: 185, doorY: 278, roofDefault: '#e06d53' },
+    { lotIndex: 1, address: '마실길 102호', x: 370, y: 90, width: 190, height: 160, doorX: 465, doorY: 278, roofDefault: '#5b8fb9' },
+    { lotIndex: 2, address: '마실길 103호', x: 650, y: 90, width: 190, height: 160, doorX: 745, doorY: 278, roofDefault: '#6ba368' },
+    { lotIndex: 3, address: '마실길 104호', x: 930, y: 90, width: 190, height: 160, doorX: 1025, doorY: 278, roofDefault: '#d99b43' },
+    { lotIndex: 4, address: '마실길 105호', x: 1210, y: 90, width: 190, height: 160, doorX: 1305, doorY: 278, roofDefault: '#9c78b8' },
+    { lotIndex: 5, address: '마실길 106호', x: 1490, y: 90, width: 190, height: 160, doorX: 1585, doorY: 278, roofDefault: '#d97288' },
+    { lotIndex: 6, address: '마실길 201호', x: 90, y: 1040, width: 190, height: 160, doorX: 185, doorY: 1012, roofDefault: '#4fa3a5' },
+    { lotIndex: 7, address: '마실길 202호', x: 370, y: 1040, width: 190, height: 160, doorX: 465, doorY: 1012, roofDefault: '#c4835a' },
+    { lotIndex: 8, address: '마실길 203호', x: 650, y: 1040, width: 190, height: 160, doorX: 745, doorY: 1012, roofDefault: '#e08b53' },
+    { lotIndex: 9, address: '마실길 204호', x: 930, y: 1040, width: 190, height: 160, doorX: 1025, doorY: 1012, roofDefault: '#5b9fb9' },
+    { lotIndex: 10, address: '마실길 205호', x: 1210, y: 1040, width: 190, height: 160, doorX: 1305, doorY: 1012, roofDefault: '#7aa368' },
+    { lotIndex: 11, address: '마실길 206호', x: 1490, y: 1040, width: 190, height: 160, doorX: 1585, doorY: 1012, roofDefault: '#b8789c' }
+  ];
 
   const HOUSE_INTERIOR = {
     width: 720,
     height: 540,
     walkBounds: { minX: 64, maxX: 656, minY: 108, maxY: 484 },
-    exitDoor: { x: 360, y: 492, radius: 64 },
+    spawnX: 360,
+    spawnY: 360,
+    exitDoor: { x: 360, y: 492, radius: 68 },
     objects: [
       { id: 'sofa_main', type: 'sofa', label: '거실 소파', x: 360, y: 205, interactRadius: 68 },
       { id: 'chair_desk', type: 'chair', label: '창가 의자', x: 165, y: 185, interactRadius: 56 },
@@ -38,17 +61,38 @@ window.MasilWorld = (function () {
     ]
   };
 
+  const ROOF_PALETTE = [
+    '#e06d53', '#5b8fb9', '#6ba368', '#d99b43',
+    '#9c78b8', '#d97288', '#4fa3a5', '#c4835a'
+  ];
+
+  function getLotByIndex(lotIndex) {
+    const safeIndex = Math.max(0, Number(lotIndex) || 0);
+    if (safeIndex < BASE_HOUSE_LOTS.length) return BASE_HOUSE_LOTS[safeIndex];
+    const extraIdx = safeIndex - BASE_HOUSE_LOTS.length;
+    const col = extraIdx % 2;
+    const row = Math.floor(extraIdx / 2);
+    const x = col === 0 ? 90 : 1490;
+    const y = 735 + (row % 2) * 110;
+    return {
+      lotIndex: safeIndex,
+      address: `마실길 ${301 + extraIdx}호`,
+      x,
+      y,
+      width: 190,
+      height: 130,
+      doorX: x + 95,
+      doorY: y + 148,
+      roofDefault: ROOF_PALETTE[safeIndex % ROOF_PALETTE.length]
+    };
+  }
+
   const WALLPAPER_MAP = {
     cream: { name: '따뜻한 크림', wall: '#f6efe2', floor: '#d9b99b' },
     mint: { name: '산뜻한 민트', wall: '#e4f2ec', floor: '#cfa987' },
     sky: { name: '포근한 하늘', wall: '#e6eff8', floor: '#cbb39a' },
     peach: { name: '아늑한 피치', wall: '#faeae3', floor: '#d3aa8b' }
   };
-
-  const ROOF_PALETTE = [
-    '#e06d53', '#5b8fb9', '#6ba368', '#d99b43',
-    '#9c78b8', '#d97288', '#4fa3a5', '#c4835a'
-  ];
 
   const HAIR_COLORS = ['#3b2f2f', '#6b4226', '#212529', '#b5651d', '#7c4d8c'];
   const SHIRT_COLORS = ['#4a90d9', '#e06d53', '#58a477', '#e0a443', '#966fd6', '#e07a9a'];
@@ -70,12 +114,14 @@ window.MasilWorld = (function () {
 
   return {
     TOWN_CONFIG,
+    BASE_HOUSE_LOTS,
     HOUSE_INTERIOR,
     WALLPAPER_MAP,
     ROOF_PALETTE,
     HAIR_COLORS,
     SHIRT_COLORS,
     ACCESSORIES,
-    EMOTE_EMOJI
+    EMOTE_EMOJI,
+    getLotByIndex
   };
 })();

@@ -1,46 +1,26 @@
 'use strict';
 
 /**
- * GitHub Pages 등 정적 호스팅 환경(Node.js 백엔드 미연결 시)용 로컬 실행 어댑터
- * - 계정·주택·방명록 데이터를 localStorage에 영속 저장
- * - BroadcastChannel을 통해 같은 브라우저의 여러 탭(서로 다른 아이디) 간 실시간 이동·대화·교류 동기화
+ * GitHub Pages 등 정적 호스팅 환경(Node.js 백엔드 미연결 시)용 하이브리드 실시간 어댑터
+ * 1) localStorage: 계정/집/방명록 로컬 저장
+ * 2) BroadcastChannel: 같은 브라우저 내 다중 탭 즉시 동기화
+ * 3) MQTT over WSS (443 포트 우선): 서로 다른 휴대폰/브라우저/시크릿 창 간 실시간 인터넷 동기화 (무료)
  */
 window.MasilStandalone = (function () {
-  const { HOUSE_INTERIOR, ROOF_PALETTE, WALLPAPER_MAP } = window.MasilWorld;
+  const {
+    TOWN_CONFIG,
+    HOUSE_INTERIOR,
+    ROOF_PALETTE,
+    WALLPAPER_MAP,
+    getLotByIndex
+  } = window.MasilWorld;
 
-  const DB_KEY = 'masil_standalone_db_v1';
-  const SESSIONS_KEY = 'masil_standalone_sessions_v1';
-
-  const BASE_HOUSE_LOTS = [
-    { lotIndex: 0, address: '마실길 101호', x: 120, y: 120, width: 220, height: 170, doorX: 230, doorY: 318, roofDefault: '#e06d53' },
-    { lotIndex: 1, address: '마실길 102호', x: 460, y: 120, width: 220, height: 170, doorX: 570, doorY: 318, roofDefault: '#5b8fb9' },
-    { lotIndex: 2, address: '마실길 103호', x: 920, y: 120, width: 220, height: 170, doorX: 1030, doorY: 318, roofDefault: '#6ba368' },
-    { lotIndex: 3, address: '마실길 104호', x: 1260, y: 120, width: 220, height: 170, doorX: 1370, doorY: 318, roofDefault: '#d99b43' },
-    { lotIndex: 4, address: '마실길 201호', x: 120, y: 880, width: 220, height: 170, doorX: 230, doorY: 852, roofDefault: '#9c78b8' },
-    { lotIndex: 5, address: '마실길 202호', x: 460, y: 880, width: 220, height: 170, doorX: 570, doorY: 852, roofDefault: '#d97288' },
-    { lotIndex: 6, address: '마실길 203호', x: 920, y: 880, width: 220, height: 170, doorX: 1030, doorY: 852, roofDefault: '#4fa3a5' },
-    { lotIndex: 7, address: '마실길 204호', x: 1260, y: 880, width: 220, height: 170, doorX: 1370, doorY: 852, roofDefault: '#c4835a' }
+  const DB_KEY = 'masil_standalone_db_v2';
+  const SESSIONS_KEY = 'masil_standalone_sessions_v2';
+  const BROKER_URLS = [
+    'wss://broker.emqx.io:8084/mqtt',
+    'wss://broker.hivemq.com:8884/mqtt'
   ];
-
-  function getLotByIndex(lotIndex) {
-    if (lotIndex < BASE_HOUSE_LOTS.length) return BASE_HOUSE_LOTS[lotIndex];
-    const extraIdx = lotIndex - BASE_HOUSE_LOTS.length;
-    const col = extraIdx % 2;
-    const row = Math.floor(extraIdx / 2);
-    const x = col === 0 ? 120 : 1260;
-    const y = 470 + (row % 2) * 180;
-    return {
-      lotIndex,
-      address: `마실길 ${301 + extraIdx}호`,
-      x,
-      y,
-      width: 220,
-      height: 150,
-      doorX: x + 110,
-      doorY: y + 172,
-      roofDefault: ROOF_PALETTE[lotIndex % ROOF_PALETTE.length]
-    };
-  }
 
   function loadDb() {
     try {
@@ -61,7 +41,7 @@ window.MasilStandalone = (function () {
           id: 'welcome-1',
           authorId: 'system',
           authorName: '마실 이장',
-          message: '단독 주택가 "마실"에 오신 것을 환영합니다! 새 탭에서 다른 아이디로 접속하면 실시간으로 함께 교류할 수 있어요.',
+          message: '단독 주택가 "마실"에 오신 것을 환영합니다! 집 밖으로 나가 이웃과 만나 대화해보세요.',
           createdAt: new Date().toISOString()
         }
       ],
@@ -91,6 +71,19 @@ window.MasilStandalone = (function () {
     return String(raw || '').trim().toLowerCase();
   }
 
+  function sanitizeChannel(raw) {
+    const clean = String(raw || 'masil-main').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+    return clean || 'masil-main';
+  }
+
+  function hashLotIndex(userId) {
+    let h = 0;
+    for (let i = 0; i < userId.length; i += 1) {
+      h = (h * 31 + userId.charCodeAt(i)) >>> 0;
+    }
+    return h % 12;
+  }
+
   function toPublicUser(u) {
     return {
       id: u.id,
@@ -103,17 +96,7 @@ window.MasilStandalone = (function () {
     };
   }
 
-  function getAllHouses(db) {
-    return Object.values(db.users).map((u) => ({
-      ownerId: u.id,
-      ownerName: u.nickname,
-      ...u.house,
-      lot: getLotByIndex(u.house.lotIndex)
-    }));
-  }
-
   function simpleHash(pw) {
-    // 정적 데모 모드 전용 경량 해시 (실제 서비스는 Node.js 서버 scrypt 사용)
     let h = 2166136261;
     const s = String(pw || '');
     for (let i = 0; i < s.length; i += 1) {
@@ -138,8 +121,12 @@ window.MasilStandalone = (function () {
 
     const cleanNick = String(nickname || cleanId).trim().slice(0, 12) || cleanId;
     const usedLots = new Set(Object.values(db.users).map((u) => u.house.lotIndex));
-    let lotIndex = 0;
-    while (usedLots.has(lotIndex)) lotIndex += 1;
+    let lotIndex = hashLotIndex(cleanId);
+    let guard = 0;
+    while (usedLots.has(lotIndex) && guard < 24) {
+      lotIndex = (lotIndex + 1) % 24;
+      guard += 1;
+    }
     const lot = getLotByIndex(lotIndex);
 
     const user = {
@@ -217,16 +204,26 @@ window.MasilStandalone = (function () {
     return 'p2';
   }
 
-  function createSocket(token) {
+  function createSocket(token, channelCode) {
     const selfUser = me(token);
     const listeners = new Map();
-    const peers = new Map(); // userId -> peer state
+    const peers = new Map(); // userId -> { ...playerState, house, lastSeen }
+    const peerHouses = new Map(); // ownerId -> house summary
     const housePasses = new Set();
     const rpsPending = new Map();
-    const tabId = `tab_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-    const channel = typeof BroadcastChannel !== 'undefined'
-      ? new BroadcastChannel('masil_standalone_v1')
+    const seenMsgs = new Set();
+
+    const channelName = sanitizeChannel(channelCode);
+    const tabId = `tab_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const mqttTopic = `masil/v2/${channelName}/events`;
+
+    const bc = typeof BroadcastChannel !== 'undefined'
+      ? new BroadcastChannel(`masil_bc_${channelName}`)
       : null;
+
+    let seq = 0;
+    let mqttClient = null;
+    let closed = false;
 
     function fire(ev, payload) {
       const fns = listeners.get(ev);
@@ -236,7 +233,14 @@ window.MasilStandalone = (function () {
 
     if (!selfUser) {
       setTimeout(() => fire('auth:error', { message: '인증 세션이 만료되었습니다.' }), 0);
-      return { on(ev, fn) { if (!listeners.has(ev)) listeners.set(ev, []); listeners.get(ev).push(fn); }, emit() {}, disconnect() {} };
+      return {
+        on(ev, fn) {
+          if (!listeners.has(ev)) listeners.set(ev, []);
+          listeners.get(ev).push(fn);
+        },
+        emit() {},
+        disconnect() {}
+      };
     }
 
     const selfState = {
@@ -244,16 +248,65 @@ window.MasilStandalone = (function () {
       nickname: selfUser.nickname,
       avatar: { ...selfUser.avatar },
       roomId: `house:${selfUser.id}`,
-      x: HOUSE_INTERIOR.spawnX,
-      y: HOUSE_INTERIOR.spawnY,
+      x: Number.isFinite(HOUSE_INTERIOR.spawnX) ? HOUSE_INTERIOR.spawnX : 360,
+      y: Number.isFinite(HOUSE_INTERIOR.spawnY) ? HOUSE_INTERIOR.spawnY : 360,
       dir: 'down',
       pose: 'idle',
       seatId: null
     };
 
-    function post(type, data) {
-      if (channel) {
-        channel.postMessage({ fromTab: tabId, fromId: selfState.id, type, data });
+    function getSelfHouseMeta() {
+      const db = loadDb();
+      const u = db.users[selfState.id] || selfUser;
+      return {
+        ownerId: u.id,
+        ownerName: u.nickname,
+        ...u.house,
+        lot: getLotByIndex(u.house.lotIndex)
+      };
+    }
+
+    function getMergedHouses() {
+      const db = loadDb();
+      const byOwner = new Map();
+      Object.values(db.users).forEach((u) => {
+        byOwner.set(u.id, {
+          ownerId: u.id,
+          ownerName: u.nickname,
+          ...u.house,
+          lot: getLotByIndex(u.house.lotIndex)
+        });
+      });
+      for (const [ownerId, h] of peerHouses.entries()) {
+        if (ownerId !== selfState.id) {
+          byOwner.set(ownerId, {
+            ...h,
+            lot: getLotByIndex(h.lotIndex)
+          });
+        }
+      }
+      return Array.from(byOwner.values());
+    }
+
+    function ensureDistinctLotForSelf(peerHouse) {
+      if (!peerHouse || peerHouse.ownerId === selfState.id) return;
+      const db = loadDb();
+      const meRow = db.users[selfState.id];
+      if (!meRow) return;
+      if (meRow.house.lotIndex === peerHouse.lotIndex && selfState.id > peerHouse.ownerId) {
+        const occupied = new Set(getMergedHouses().map((h) => h.lotIndex));
+        let nextLot = (meRow.house.lotIndex + 1) % 24;
+        let guard = 0;
+        while (occupied.has(nextLot) && guard < 24) {
+          nextLot = (nextLot + 1) % 24;
+          guard += 1;
+        }
+        const lot = getLotByIndex(nextLot);
+        meRow.house.lotIndex = nextLot;
+        meRow.house.address = lot.address;
+        saveDb(db);
+        fire('world:houses', getMergedHouses());
+        post('house_sync', { house: getSelfHouseMeta() });
       }
     }
 
@@ -265,22 +318,43 @@ window.MasilStandalone = (function () {
       fire('world:online', list);
     }
 
+    function post(type, data) {
+      seq += 1;
+      const envelope = {
+        msgId: `${tabId}:${seq}`,
+        fromTab: tabId,
+        fromId: selfState.id,
+        type,
+        data
+      };
+      const serialized = JSON.stringify(envelope);
+      if (bc) {
+        try { bc.postMessage(envelope); } catch (_) { /* ignore */ }
+      }
+      if (mqttClient) {
+        mqttClient.publish(mqttTopic, serialized);
+      }
+    }
+
     function enterRoom(nextRoomId, spawnX, spawnY) {
-      const prevRoom = selfState.roomId;
+      const sx = Number.isFinite(Number(spawnX))
+        ? Number(spawnX)
+        : (nextRoomId === 'town' ? TOWN_CONFIG.spawnX : HOUSE_INTERIOR.spawnX);
+      const sy = Number.isFinite(Number(spawnY))
+        ? Number(spawnY)
+        : (nextRoomId === 'town' ? TOWN_CONFIG.spawnY : HOUSE_INTERIOR.spawnY);
+
       selfState.roomId = nextRoomId;
-      selfState.x = spawnX;
-      selfState.y = spawnY;
+      selfState.x = sx;
+      selfState.y = sy;
       selfState.pose = 'idle';
       selfState.seatId = null;
 
-      const db = loadDb();
       let houseMeta = null;
       if (nextRoomId.startsWith('house:')) {
         const ownerId = nextRoomId.slice('house:'.length);
-        const owner = db.users[ownerId];
-        if (owner) {
-          houseMeta = { ownerId: owner.id, ownerName: owner.nickname, ...owner.house };
-        }
+        const houses = getMergedHouses();
+        houseMeta = houses.find((h) => h.ownerId === ownerId) || null;
       }
 
       const roomPlayers = [{ ...selfState }];
@@ -292,133 +366,242 @@ window.MasilStandalone = (function () {
         roomId: nextRoomId,
         self: { ...selfState },
         players: roomPlayers,
-        houses: getAllHouses(db),
+        houses: getMergedHouses(),
         houseMeta
       });
-      post('room_change', { prevRoom, player: { ...selfState } });
+      post('room_change', { player: { ...selfState }, house: getSelfHouseMeta() });
       emitOnline();
     }
 
-    if (channel) {
-      channel.onmessage = (e) => {
-        const msg = e.data;
-        if (!msg || msg.fromTab === tabId) return;
+    function handleIncoming(msg) {
+      if (!msg || typeof msg !== 'object') return;
+      if (msg.fromTab === tabId || msg.fromId === selfState.id) return;
+      if (msg.msgId) {
+        if (seenMsgs.has(msg.msgId)) return;
+        seenMsgs.add(msg.msgId);
+        if (seenMsgs.size > 600) {
+          const first = seenMsgs.values().next().value;
+          seenMsgs.delete(first);
+        }
+      }
 
-        if (msg.type === 'hello') {
-          peers.set(msg.data.id, { ...msg.data });
-          post('hello_ack', { ...selfState });
-          if (msg.data.roomId === selfState.roomId) {
-            fire('player:joined', { ...msg.data });
+      const now = Date.now();
+
+      if (msg.type === 'hello' || msg.type === 'hello_ack' || msg.type === 'heartbeat') {
+        const pData = msg.data && msg.data.player;
+        const hData = msg.data && msg.data.house;
+        if (!pData || !pData.id) return;
+
+        const prevPeer = peers.get(pData.id);
+        const isNewPeer = !prevPeer;
+
+        if (hData && hData.ownerId) {
+          peerHouses.set(hData.ownerId, hData);
+          ensureDistinctLotForSelf(hData);
+        }
+
+        const mergedPeer = { ...pData, lastSeen: now };
+        peers.set(pData.id, mergedPeer);
+
+        if (isNewPeer) {
+          fire('world:houses', getMergedHouses());
+          fire('chat:message', {
+            id: `sys-join-${now}-${pData.id}`,
+            kind: 'system',
+            message: `✨ ${pData.nickname}님이 마실에 입장했습니다! (${pData.roomId === 'town' ? '주택가 도시' : '개인 주택'})`,
+            timestamp: now
+          });
+          fire('notice', { message: `👋 ${pData.nickname}님이 마실에 입장했습니다!` });
+          if (pData.roomId === selfState.roomId) {
+            fire('player:joined', { ...mergedPeer });
           }
-          emitOnline();
-        } else if (msg.type === 'hello_ack') {
-          const had = peers.has(msg.data.id);
-          peers.set(msg.data.id, { ...msg.data });
-          if (!had && msg.data.roomId === selfState.roomId) {
-            fire('player:joined', { ...msg.data });
+          if (msg.type === 'hello') {
+            post('hello_ack', { player: { ...selfState }, house: getSelfHouseMeta() });
           }
-          emitOnline();
-        } else if (msg.type === 'bye') {
-          const p = peers.get(msg.fromId);
-          peers.delete(msg.fromId);
-          if (p && p.roomId === selfState.roomId) fire('player:left', { id: msg.fromId });
-          emitOnline();
-        } else if (msg.type === 'room_change') {
-          const p = msg.data.player;
-          const prev = peers.get(p.id);
-          const wasSame = prev && prev.roomId === selfState.roomId;
-          peers.set(p.id, { ...p });
-          const nowSame = p.roomId === selfState.roomId;
-          if (wasSame && !nowSame) fire('player:left', { id: p.id });
-          if (!wasSame && nowSame) fire('player:joined', { ...p });
-          emitOnline();
-        } else if (msg.type === 'move') {
-          const p = peers.get(msg.fromId);
-          if (p) {
-            Object.assign(p, msg.data);
-            if (p.roomId === selfState.roomId) fire('player:moved', { id: p.id, ...msg.data });
-          }
-        } else if (msg.type === 'chat') {
-          if (msg.data.kind === 'whisper') {
-            if (msg.data.targetId === selfState.id) fire('chat:message', msg.data);
-          } else if (msg.data.roomId === selfState.roomId) {
-            fire('chat:message', msg.data);
-          }
-        } else if (msg.type === 'emote') {
-          if (msg.data.roomId === selfState.roomId) fire('player:emoted', msg.data);
-        } else if (msg.type === 'houses_updated') {
-          const db = loadDb();
-          fire('world:houses', getAllHouses(db));
-          if (selfState.roomId === `house:${msg.fromId}` && db.users[msg.fromId]) {
-            const owner = db.users[msg.fromId];
-            fire('house:updated', { ownerId: owner.id, ownerName: owner.nickname, ...owner.house });
-          }
-        } else if (msg.type === 'avatar_updated') {
-          const p = peers.get(msg.data.id);
-          if (p) {
-            p.nickname = msg.data.nickname;
-            p.avatar = msg.data.avatar;
-            if (p.roomId === selfState.roomId) fire('player:updated', { ...p });
-          }
-          emitOnline();
-        } else if (msg.type === 'doorbell' && msg.data.ownerId === selfState.id) {
-          fire('house:doorbell', { visitorId: msg.fromId, visitorName: msg.data.visitorName });
-        } else if (msg.type === 'doorbell_reply' && msg.data.visitorId === selfState.id) {
-          if (msg.data.accept) {
-            housePasses.add(msg.fromId);
-            fire('notice', { message: `${msg.data.ownerName}님이 문을 열어주었습니다!` });
-            enterRoom(`house:${msg.fromId}`, HOUSE_INTERIOR.spawnX, HOUSE_INTERIOR.spawnY);
-          } else {
-            fire('notice', { message: `${msg.data.ownerName}님이 지금은 방문이 어렵다고 전했습니다.` });
-          }
-        } else if (msg.type === 'invite' && msg.data.targetId === selfState.id) {
-          housePasses.add(msg.fromId);
-          fire('house:invited', { ownerId: msg.fromId, ownerName: msg.data.ownerName });
-        } else if (msg.type === 'rps_challenge' && msg.data.targetId === selfState.id) {
-          rpsPending.set(msg.data.gameId, msg.data);
-          fire('rps:challenged', { gameId: msg.data.gameId, fromId: msg.fromId, fromName: msg.data.fromName });
-        } else if (msg.type === 'rps_respond' && msg.data.toId === selfState.id) {
-          const g = rpsPending.get(msg.data.gameId);
-          if (!g) return;
-          if (!msg.data.accept) {
-            rpsPending.delete(g.gameId);
-            fire('notice', { message: `${msg.data.fromName}님이 가위바위보를 거절했습니다.` });
-          } else {
-            g.choices = {};
-            fire('rps:started', { gameId: g.gameId, p1: g.p1, p2: g.p2 });
-          }
-        } else if (msg.type === 'rps_pick') {
-          const g = rpsPending.get(msg.data.gameId);
-          if (!g) return;
-          g.choices = g.choices || {};
-          g.choices[msg.fromId] = msg.data.choice;
-          if (g.choices[g.p1.id] && g.choices[g.p2.id]) {
-            const c1 = g.choices[g.p1.id];
-            const c2 = g.choices[g.p2.id];
-            const outcome = resolveRps(c1, c2);
-            const winnerId = outcome === 'p1' ? g.p1.id : outcome === 'p2' ? g.p2.id : null;
-            const winnerName = outcome === 'p1' ? g.p1.nickname : outcome === 'p2' ? g.p2.nickname : null;
-            fire('rps:result', {
-              gameId: g.gameId,
-              p1: { ...g.p1, choice: c1 },
-              p2: { ...g.p2, choice: c2 },
-              outcome,
-              winnerId,
-              winnerName
+        } else {
+          // room 변경 감지
+          if (prevPeer.roomId !== mergedPeer.roomId) {
+            if (prevPeer.roomId === selfState.roomId) fire('player:left', { id: mergedPeer.id });
+            if (mergedPeer.roomId === selfState.roomId) fire('player:joined', { ...mergedPeer });
+          } else if (mergedPeer.roomId === selfState.roomId) {
+            fire('player:moved', {
+              id: mergedPeer.id,
+              x: mergedPeer.x,
+              y: mergedPeer.y,
+              dir: mergedPeer.dir,
+              pose: mergedPeer.pose,
+              seatId: mergedPeer.seatId
             });
-            rpsPending.delete(g.gameId);
           }
         }
-      };
+        emitOnline();
+      } else if (msg.type === 'bye') {
+        const p = peers.get(msg.fromId);
+        peers.delete(msg.fromId);
+        if (p) {
+          if (p.roomId === selfState.roomId) fire('player:left', { id: msg.fromId });
+          fire('chat:message', {
+            id: `sys-bye-${now}-${msg.fromId}`,
+            kind: 'system',
+            message: `👋 ${p.nickname}님이 접속을 종료했습니다.`,
+            timestamp: now
+          });
+        }
+        emitOnline();
+      } else if (msg.type === 'room_change') {
+        const p = msg.data && msg.data.player;
+        const h = msg.data && msg.data.house;
+        if (!p || !p.id) return;
+        if (h && h.ownerId) {
+          peerHouses.set(h.ownerId, h);
+          fire('world:houses', getMergedHouses());
+        }
+        const prev = peers.get(p.id);
+        const wasSame = prev && prev.roomId === selfState.roomId;
+        peers.set(p.id, { ...p, lastSeen: now });
+        const nowSame = p.roomId === selfState.roomId;
+        if (wasSame && !nowSame) fire('player:left', { id: p.id });
+        if (!wasSame && nowSame) fire('player:joined', { ...p });
+        emitOnline();
+      } else if (msg.type === 'move') {
+        const p = peers.get(msg.fromId);
+        if (p) {
+          Object.assign(p, msg.data, { lastSeen: now });
+          if (p.roomId === selfState.roomId) {
+            fire('player:moved', { id: p.id, ...msg.data });
+          }
+        } else if (msg.data && msg.data.snapshot) {
+          const snap = msg.data.snapshot;
+          peers.set(snap.id, { ...snap, lastSeen: now });
+          if (snap.roomId === selfState.roomId) fire('player:joined', { ...snap });
+          emitOnline();
+        }
+      } else if (msg.type === 'chat') {
+        const m = msg.data;
+        if (!m) return;
+        if (m.kind === 'whisper') {
+          if (m.targetId === selfState.id) fire('chat:message', m);
+        } else if (m.kind === 'global' || m.roomId === selfState.roomId) {
+          fire('chat:message', m);
+        }
+      } else if (msg.type === 'emote') {
+        if (msg.data && msg.data.roomId === selfState.roomId) {
+          fire('player:emoted', msg.data);
+        }
+      } else if (msg.type === 'house_sync') {
+        const h = msg.data && msg.data.house;
+        if (h && h.ownerId) {
+          peerHouses.set(h.ownerId, h);
+          fire('world:houses', getMergedHouses());
+          if (selfState.roomId === `house:${h.ownerId}`) {
+            fire('house:updated', h);
+          }
+        }
+      } else if (msg.type === 'avatar_updated') {
+        const p = peers.get(msg.data.id);
+        if (p) {
+          p.nickname = msg.data.nickname;
+          p.avatar = msg.data.avatar;
+          p.lastSeen = now;
+          if (p.roomId === selfState.roomId) fire('player:updated', { ...p });
+        }
+        emitOnline();
+      } else if (msg.type === 'doorbell' && msg.data.ownerId === selfState.id) {
+        fire('house:doorbell', { visitorId: msg.fromId, visitorName: msg.data.visitorName });
+      } else if (msg.type === 'doorbell_reply' && msg.data.visitorId === selfState.id) {
+        if (msg.data.accept) {
+          housePasses.add(msg.fromId);
+          fire('notice', { message: `${msg.data.ownerName}님이 문을 열어주었습니다!` });
+          enterRoom(`house:${msg.fromId}`, HOUSE_INTERIOR.spawnX, HOUSE_INTERIOR.spawnY);
+        } else {
+          fire('notice', { message: `${msg.data.ownerName}님이 지금은 방문이 어렵다고 전했습니다.` });
+        }
+      } else if (msg.type === 'invite' && msg.data.targetId === selfState.id) {
+        housePasses.add(msg.fromId);
+        fire('house:invited', { ownerId: msg.fromId, ownerName: msg.data.ownerName });
+      } else if (msg.type === 'rps_challenge' && msg.data.targetId === selfState.id) {
+        rpsPending.set(msg.data.gameId, msg.data);
+        fire('rps:challenged', { gameId: msg.data.gameId, fromId: msg.fromId, fromName: msg.data.fromName });
+      } else if (msg.type === 'rps_respond' && msg.data.toId === selfState.id) {
+        const g = rpsPending.get(msg.data.gameId);
+        if (!g) return;
+        if (!msg.data.accept) {
+          rpsPending.delete(g.gameId);
+          fire('notice', { message: `${msg.data.fromName}님이 가위바위보를 거절했습니다.` });
+        } else {
+          g.choices = {};
+          fire('rps:started', { gameId: g.gameId, p1: g.p1, p2: g.p2 });
+        }
+      } else if (msg.type === 'rps_pick') {
+        const g = rpsPending.get(msg.data.gameId);
+        if (!g) return;
+        g.choices = g.choices || {};
+        g.choices[msg.fromId] = msg.data.choice;
+        if (g.choices[g.p1.id] && g.choices[g.p2.id]) {
+          const c1 = g.choices[g.p1.id];
+          const c2 = g.choices[g.p2.id];
+          const outcome = resolveRps(c1, c2);
+          const winnerId = outcome === 'p1' ? g.p1.id : outcome === 'p2' ? g.p2.id : null;
+          const winnerName = outcome === 'p1' ? g.p1.nickname : outcome === 'p2' ? g.p2.nickname : null;
+          fire('rps:result', {
+            gameId: g.gameId,
+            p1: { ...g.p1, choice: c1 },
+            p2: { ...g.p2, choice: c2 },
+            outcome,
+            winnerId,
+            winnerName
+          });
+          rpsPending.delete(g.gameId);
+        }
+      }
     }
+
+    if (bc) {
+      bc.onmessage = (e) => handleIncoming(e.data);
+    }
+
+    if (window.MasilMqttMini) {
+      mqttClient = window.MasilMqttMini.connect(BROKER_URLS, {
+        topics: [mqttTopic],
+        onStatus(status, url) {
+          fire('transport:status', { status, url, channel: channelName });
+          if (status === 'connected' && !closed) {
+            post('hello', { player: { ...selfState }, house: getSelfHouseMeta() });
+          }
+        },
+        onMessage(_topic, payload) {
+          try {
+            handleIncoming(JSON.parse(payload));
+          } catch (_) { /* ignore malformed */ }
+        }
+      });
+    }
+
+    const heartbeatTimer = setInterval(() => {
+      if (closed) return;
+      post('heartbeat', { player: { ...selfState }, house: getSelfHouseMeta() });
+
+      // 18초 이상 응답 없는 상대 정리
+      const cutoff = Date.now() - 18000;
+      let changed = false;
+      for (const [id, p] of peers.entries()) {
+        if (p.lastSeen && p.lastSeen < cutoff) {
+          peers.delete(id);
+          if (p.roomId === selfState.roomId) fire('player:left', { id });
+          changed = true;
+        }
+      }
+      if (changed) emitOnline();
+    }, 4000);
 
     setTimeout(() => {
       enterRoom(`house:${selfState.id}`, HOUSE_INTERIOR.spawnX, HOUSE_INTERIOR.spawnY);
-      post('hello', { ...selfState });
-    }, 30);
+      post('hello', { player: { ...selfState }, house: getSelfHouseMeta() });
+    }, 20);
 
     const onUnload = () => post('bye', {});
     window.addEventListener('beforeunload', onUnload);
+    window.addEventListener('pagehide', onUnload);
 
     return {
       on(ev, fn) {
@@ -427,11 +610,18 @@ window.MasilStandalone = (function () {
       },
       emit(ev, payload) {
         if (ev === 'player:move') {
-          selfState.x = payload.x;
-          selfState.y = payload.y;
+          selfState.x = Number(payload.x) || selfState.x;
+          selfState.y = Number(payload.y) || selfState.y;
           selfState.dir = payload.dir;
           selfState.pose = payload.moving ? 'walk' : (selfState.pose === 'sit' ? 'sit' : 'idle');
-          post('move', { x: selfState.x, y: selfState.y, dir: selfState.dir, pose: selfState.pose, seatId: selfState.seatId });
+          post('move', {
+            x: selfState.x,
+            y: selfState.y,
+            dir: selfState.dir,
+            pose: selfState.pose,
+            seatId: selfState.seatId,
+            snapshot: { ...selfState }
+          });
         } else if (ev === 'player:sit') {
           selfState.pose = payload.seatId ? 'sit' : 'idle';
           selfState.seatId = payload.seatId || null;
@@ -439,33 +629,38 @@ window.MasilStandalone = (function () {
             selfState.x = payload.x;
             selfState.y = payload.y;
           }
-          post('move', { x: selfState.x, y: selfState.y, dir: 'down', pose: selfState.pose, seatId: selfState.seatId });
+          post('move', {
+            x: selfState.x,
+            y: selfState.y,
+            dir: 'down',
+            pose: selfState.pose,
+            seatId: selfState.seatId,
+            snapshot: { ...selfState }
+          });
         } else if (ev === 'room:exit_house') {
-          const db = loadDb();
-          let sx = 800;
-          let sy = 660;
+          let sx = TOWN_CONFIG.spawnX;
+          let sy = TOWN_CONFIG.spawnY;
           if (selfState.roomId.startsWith('house:')) {
-            const owner = db.users[selfState.roomId.slice('house:'.length)];
-            if (owner) {
-              const lot = getLotByIndex(owner.house.lotIndex);
-              sx = lot.doorX;
-              sy = lot.doorY;
+            const ownerId = selfState.roomId.slice('house:'.length);
+            const ownerHouse = getMergedHouses().find((h) => h.ownerId === ownerId);
+            if (ownerHouse && ownerHouse.lot) {
+              sx = ownerHouse.lot.doorX;
+              sy = ownerHouse.lot.doorY;
             }
           }
           enterRoom('town', sx, sy);
         } else if (ev === 'room:enter_house') {
-          const db = loadDb();
           const ownerId = sanitizeId((payload && payload.ownerId) || selfState.id);
-          const owner = db.users[ownerId];
-          if (!owner) {
+          const ownerHouse = getMergedHouses().find((h) => h.ownerId === ownerId);
+          if (!ownerHouse) {
             fire('notice', { message: '해당 주택을 찾을 수 없습니다.' });
             return;
           }
-          if (owner.id === selfState.id || owner.house.isOpen || housePasses.has(owner.id)) {
-            enterRoom(`house:${owner.id}`, HOUSE_INTERIOR.spawnX, HOUSE_INTERIOR.spawnY);
+          if (ownerHouse.ownerId === selfState.id || ownerHouse.isOpen || housePasses.has(ownerHouse.ownerId)) {
+            enterRoom(`house:${ownerHouse.ownerId}`, HOUSE_INTERIOR.spawnX, HOUSE_INTERIOR.spawnY);
           } else {
-            post('doorbell', { ownerId: owner.id, visitorName: selfState.nickname });
-            fire('notice', { message: `${owner.nickname}님의 집 문이 잠겨 있어 초인종을 눌렀습니다.` });
+            post('doorbell', { ownerId: ownerHouse.ownerId, visitorName: selfState.nickname });
+            fire('notice', { message: `${ownerHouse.ownerName || ownerId}님의 집 문이 잠겨 있어 초인종을 눌렀습니다.` });
           }
         } else if (ev === 'house:doorbell_reply') {
           post('doorbell_reply', { visitorId: payload.visitorId, accept: payload.accept, ownerName: selfState.nickname });
@@ -481,10 +676,11 @@ window.MasilStandalone = (function () {
           if (payload.roofColor) u.house.roofColor = payload.roofColor;
           if (payload.wallpaperId && WALLPAPER_MAP[payload.wallpaperId]) u.house.wallpaperId = payload.wallpaperId;
           saveDb(db);
-          fire('world:houses', getAllHouses(db));
-          fire('house:updated', { ownerId: u.id, ownerName: u.nickname, ...u.house });
+          const meta = getSelfHouseMeta();
+          fire('world:houses', getMergedHouses());
+          fire('house:updated', meta);
           fire('notice', { message: '집 설정이 저장되었습니다.' });
-          post('houses_updated', {});
+          post('house_sync', { house: meta });
         } else if (ev === 'avatar:update') {
           const db = loadDb();
           const u = db.users[selfState.id];
@@ -517,7 +713,7 @@ window.MasilStandalone = (function () {
                 return;
               }
               const wmsg = {
-                id: `w-${Date.now()}`,
+                id: `w-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
                 kind: 'whisper',
                 senderId: selfState.id,
                 senderName: selfState.nickname,
@@ -531,9 +727,10 @@ window.MasilStandalone = (function () {
               return;
             }
           }
+          const scope = payload.scope === 'global' ? 'global' : 'room';
           const msg = {
-            id: `c-${Date.now()}`,
-            kind: 'room',
+            id: `c-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+            kind: scope,
             roomId: selfState.roomId,
             senderId: selfState.id,
             senderName: selfState.nickname,
@@ -640,9 +837,13 @@ window.MasilStandalone = (function () {
         }
       },
       disconnect() {
+        closed = true;
+        clearInterval(heartbeatTimer);
         post('bye', {});
         window.removeEventListener('beforeunload', onUnload);
-        if (channel) channel.close();
+        window.removeEventListener('pagehide', onUnload);
+        if (bc) bc.close();
+        if (mqttClient) mqttClient.close();
       }
     };
   }

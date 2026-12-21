@@ -163,6 +163,12 @@ function attachSocketHandlers(io, store) {
     const homeRoomId = `house:${user.id}`;
     switchRoom(socket, player, homeRoomId, HOUSE_INTERIOR.spawnX, HOUSE_INTERIOR.spawnY);
     broadcastHouses();
+    socket.broadcast.emit('chat:message', {
+      id: `join-${Date.now()}-${user.id}`,
+      kind: 'system',
+      message: `👋 ${user.nickname}님이 마실에 접속했습니다!`,
+      timestamp: Date.now()
+    });
 
     // 이동 동기화
     socket.on('player:move', (payload) => {
@@ -354,6 +360,7 @@ function attachSocketHandlers(io, store) {
 
       const rawText = String(payload.message || '').trim().slice(0, 140);
       if (!rawText) return;
+      const scope = payload.scope === 'global' ? 'global' : 'room';
 
       // 귓속말 형식 지원: /w targetId 메시지 또는 payload.targetId 지정
       let targetId = payload.targetId ? store.sanitizeId(payload.targetId) : null;
@@ -395,14 +402,18 @@ function attachSocketHandlers(io, store) {
 
       const msg = {
         id: `c-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        kind: 'room',
+        kind: scope === 'global' ? 'global' : 'room',
         roomId: player.roomId,
         senderId: player.id,
         senderName: player.nickname,
         message: text,
         timestamp: Date.now()
       };
-      io.to(player.roomId).emit('chat:message', msg);
+      if (scope === 'global') {
+        io.emit('chat:message', msg);
+      } else {
+        io.to(player.roomId).emit('chat:message', msg);
+      }
     });
 
     // 이모티콘 감정 표현
