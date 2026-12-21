@@ -1,6 +1,6 @@
 'use strict';
 
-const { TOWN_CONFIG, HOUSE_INTERIOR, clampPosition, distance } = require('./world');
+const { TOWN_CONFIG, HOUSE_INTERIOR, DRIVING_SCHOOL_INTERIOR, clampPosition, distance } = require('./world');
 
 const ALLOWED_EMOTES = new Set(['wave', 'heart', 'laugh', 'clap', 'coffee', 'wow']);
 const RPS_CHOICES = new Set(['rock', 'paper', 'scissors']);
@@ -226,12 +226,18 @@ function attachSocketHandlers(io, store) {
       });
     });
 
-    // 집 밖(단독 주택가 마을)으로 나가기
+    // 집 밖 또는 교습소 밖(단독 주택가 마을)으로 나가기
     socket.on('room:exit_house', () => {
       let spawnX = TOWN_CONFIG.spawnX;
       let spawnY = TOWN_CONFIG.spawnY;
 
-      if (player.roomId && player.roomId.startsWith('house:')) {
+      if (player.roomId === 'driving_school') {
+        const ds = TOWN_CONFIG.buildings.find((b) => b.id === 'driving_school');
+        if (ds) {
+          spawnX = ds.doorX;
+          spawnY = ds.doorY;
+        }
+      } else if (player.roomId && player.roomId.startsWith('house:')) {
         const ownerId = player.roomId.slice('house:'.length);
         const owner = store.getUserById(ownerId);
         if (owner && owner.house && owner.house.lot) {
@@ -240,6 +246,36 @@ function attachSocketHandlers(io, store) {
         }
       }
       switchRoom(socket, player, 'town', spawnX, spawnY);
+    });
+
+    // 공용 건물(운전교습소 등) 입장
+    socket.on('room:enter_building', (payload) => {
+      const buildingId = payload && payload.buildingId;
+      if (buildingId === 'driving_school') {
+        switchRoom(
+          socket,
+          player,
+          'driving_school',
+          DRIVING_SCHOOL_INTERIOR.spawnX,
+          DRIVING_SCHOOL_INTERIOR.spawnY
+        );
+      }
+    });
+
+    // 운전교습소 운전연습 시작 알림
+    socket.on('driving:practice_start', () => {
+      if (player.roomId !== 'driving_school') return;
+      io.to('driving_school').emit('player:emoted', {
+        id: player.id,
+        emote: 'wow',
+        timestamp: Date.now()
+      });
+      io.to('driving_school').emit('chat:message', {
+        id: `drv-${Date.now()}-${player.id}`,
+        kind: 'system',
+        message: `🚗 ${player.nickname}님이 운전연습 시뮬레이터에 탑승했습니다!`,
+        timestamp: Date.now()
+      });
     });
 
     // 집으로 들어가기 (내 집 또는 이웃 집)

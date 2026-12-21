@@ -10,6 +10,7 @@ window.MasilStandalone = (function () {
   const {
     TOWN_CONFIG,
     HOUSE_INTERIOR,
+    DRIVING_SCHOOL_INTERIOR,
     ROOF_PALETTE,
     WALLPAPER_MAP,
     getLotByIndex
@@ -337,12 +338,14 @@ window.MasilStandalone = (function () {
     }
 
     function enterRoom(nextRoomId, spawnX, spawnY) {
-      const sx = Number.isFinite(Number(spawnX))
-        ? Number(spawnX)
-        : (nextRoomId === 'town' ? TOWN_CONFIG.spawnX : HOUSE_INTERIOR.spawnX);
-      const sy = Number.isFinite(Number(spawnY))
-        ? Number(spawnY)
-        : (nextRoomId === 'town' ? TOWN_CONFIG.spawnY : HOUSE_INTERIOR.spawnY);
+      const defaultX = nextRoomId === 'town'
+        ? TOWN_CONFIG.spawnX
+        : (nextRoomId === 'driving_school' ? DRIVING_SCHOOL_INTERIOR.spawnX : HOUSE_INTERIOR.spawnX);
+      const defaultY = nextRoomId === 'town'
+        ? TOWN_CONFIG.spawnY
+        : (nextRoomId === 'driving_school' ? DRIVING_SCHOOL_INTERIOR.spawnY : HOUSE_INTERIOR.spawnY);
+      const sx = Number.isFinite(Number(spawnX)) ? Number(spawnX) : defaultX;
+      const sy = Number.isFinite(Number(spawnY)) ? Number(spawnY) : defaultY;
 
       selfState.roomId = nextRoomId;
       selfState.x = sx;
@@ -405,10 +408,13 @@ window.MasilStandalone = (function () {
 
         if (isNewPeer) {
           fire('world:houses', getMergedHouses());
+          const locLabel = pData.roomId === 'town'
+            ? '주택가 도시'
+            : (pData.roomId === 'driving_school' ? '마실 운전교습소' : '개인 주택');
           fire('chat:message', {
             id: `sys-join-${now}-${pData.id}`,
             kind: 'system',
-            message: `✨ ${pData.nickname}님이 마실에 입장했습니다! (${pData.roomId === 'town' ? '주택가 도시' : '개인 주택'})`,
+            message: `✨ ${pData.nickname}님이 마실에 입장했습니다! (${locLabel})`,
             timestamp: now
           });
           fire('notice', { message: `👋 ${pData.nickname}님이 마실에 입장했습니다!` });
@@ -640,7 +646,13 @@ window.MasilStandalone = (function () {
         } else if (ev === 'room:exit_house') {
           let sx = TOWN_CONFIG.spawnX;
           let sy = TOWN_CONFIG.spawnY;
-          if (selfState.roomId.startsWith('house:')) {
+          if (selfState.roomId === 'driving_school') {
+            const ds = TOWN_CONFIG.buildings.find((b) => b.id === 'driving_school');
+            if (ds) {
+              sx = ds.doorX;
+              sy = ds.doorY;
+            }
+          } else if (selfState.roomId.startsWith('house:')) {
             const ownerId = selfState.roomId.slice('house:'.length);
             const ownerHouse = getMergedHouses().find((h) => h.ownerId === ownerId);
             if (ownerHouse && ownerHouse.lot) {
@@ -649,6 +661,26 @@ window.MasilStandalone = (function () {
             }
           }
           enterRoom('town', sx, sy);
+        } else if (ev === 'room:enter_building') {
+          if (payload && payload.buildingId === 'driving_school') {
+            enterRoom('driving_school', DRIVING_SCHOOL_INTERIOR.spawnX, DRIVING_SCHOOL_INTERIOR.spawnY);
+          }
+        } else if (ev === 'driving:practice_start') {
+          if (selfState.roomId !== 'driving_school') return;
+          const emo = { id: selfState.id, emote: 'wow', roomId: 'driving_school', timestamp: Date.now() };
+          const msg = {
+            id: `drv-${Date.now()}-${selfState.id}`,
+            kind: 'room',
+            roomId: 'driving_school',
+            senderId: selfState.id,
+            senderName: selfState.nickname,
+            message: '🚗 운전연습 시뮬레이터에 탑승했습니다!',
+            timestamp: Date.now()
+          };
+          fire('player:emoted', emo);
+          fire('chat:message', msg);
+          post('emote', emo);
+          post('chat', msg);
         } else if (ev === 'room:enter_house') {
           const ownerId = sanitizeId((payload && payload.ownerId) || selfState.id);
           const ownerHouse = getMergedHouses().find((h) => h.ownerId === ownerId);

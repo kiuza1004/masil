@@ -362,6 +362,47 @@ html, body {
   color: #fff;
 }
 
+.icon-pill-btn.driving-cta {
+  background: #245c94;
+  border-color: #245c94;
+  color: #fff;
+}
+
+.modal-sheet.modal-wide {
+  max-width: 920px;
+  width: 96vw;
+  max-height: 92dvh;
+  padding: 14px;
+}
+
+.driving-app-frame {
+  width: 100%;
+  height: min(74dvh, 620px);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: #141c24;
+  display: block;
+}
+
+.driving-modal-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.driving-modal-link {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 10px;
+  height: 34px;
+  border-radius: 10px;
+  background: #e7f0fa;
+  color: #1f4f82;
+  font-size: 12px;
+  font-weight: 700;
+}
+
 /* 우측 상단 보조 버튼 (집 나가기 / 내 집 가기 / 집 설정) */
 .hud-quick-bar {
   position: fixed;

@@ -12,15 +12,16 @@ const TOWN_CONFIG = {
   spawnY: 710,
   // 중앙 공원 광장
   park: {
-    x: 520,
+    x: 585,
     y: 460,
-    width: 760,
+    width: 630,
     height: 380,
     fountain: { x: 900, y: 645, radius: 52 }
   },
-  // 마을 공용 건물 (카페, 동네 편의점)
+  // 마을 공용 건물 (카페, 운전교습소, 동네 편의점)
   buildings: [
     { id: 'cafe_masil', type: 'cafe', label: '마실 카페', x: 90, y: 510, width: 180, height: 150 },
+    { id: 'driving_school', type: 'driving_school', label: '마실 운전교습소', x: 380, y: 470, width: 185, height: 155, doorX: 472, doorY: 652 },
     { id: 'mart_masil', type: 'mart', label: '동네 편의점', x: 1500, y: 510, width: 180, height: 150 }
   ],
   // 공용 상호작용 오브젝트
@@ -64,6 +65,22 @@ const HOUSE_INTERIOR = {
   ]
 };
 
+const DRIVING_SCHOOL_URL = 'https://kiuza1004.github.io/motion_driver1/';
+
+const DRIVING_SCHOOL_INTERIOR = {
+  width: 760,
+  height: 560,
+  walkBounds: { minX: 64, maxX: 696, minY: 108, maxY: 504 },
+  spawnX: 380,
+  spawnY: 410,
+  exitDoor: { x: 380, y: 512, radius: 68 },
+  objects: [
+    { id: 'sim_1', type: 'simulator', label: '운전연습 시뮬레이터 1번', x: 220, y: 245, interactRadius: 86 },
+    { id: 'sim_2', type: 'simulator', label: '운전연습 시뮬레이터 2번', x: 540, y: 245, interactRadius: 86 },
+    { id: 'driving_chair', type: 'chair', label: '교습소 대기 의자', x: 380, y: 205, interactRadius: 58 }
+  ]
+};
+
 const ROOF_PALETTE = [
   '#e06d53', '#5b8fb9', '#6ba368', '#d99b43',
   '#9c78b8', '#d97288', '#4fa3a5', '#c4835a'
@@ -103,9 +120,9 @@ function clampPosition(roomId, x, y) {
   const numX = Number(x);
   const numY = Number(y);
   if (!Number.isFinite(numX) || !Number.isFinite(numY)) {
-    return roomId === 'town'
-      ? { x: TOWN_CONFIG.spawnX, y: TOWN_CONFIG.spawnY }
-      : { x: HOUSE_INTERIOR.spawnX, y: HOUSE_INTERIOR.spawnY };
+    if (roomId === 'town') return { x: TOWN_CONFIG.spawnX, y: TOWN_CONFIG.spawnY };
+    if (roomId === 'driving_school') return { x: DRIVING_SCHOOL_INTERIOR.spawnX, y: DRIVING_SCHOOL_INTERIOR.spawnY };
+    return { x: HOUSE_INTERIOR.spawnX, y: HOUSE_INTERIOR.spawnY };
   }
 
   if (roomId === 'town') {
@@ -115,7 +132,7 @@ function clampPosition(roomId, x, y) {
     };
   }
 
-  const b = HOUSE_INTERIOR.walkBounds;
+  const b = roomId === 'driving_school' ? DRIVING_SCHOOL_INTERIOR.walkBounds : HOUSE_INTERIOR.walkBounds;
   return {
     x: Math.max(b.minX, Math.min(b.maxX, Math.round(numX))),
     y: Math.max(b.minY, Math.min(b.maxY, Math.round(numY)))
@@ -130,6 +147,8 @@ module.exports = {
   TOWN_CONFIG,
   BASE_HOUSE_LOTS,
   HOUSE_INTERIOR,
+  DRIVING_SCHOOL_INTERIOR,
+  DRIVING_SCHOOL_URL,
   ROOF_PALETTE,
   WALLPAPER_PALETTE,
   getLotByIndex,

@@ -4,7 +4,7 @@
  * 2D HTML5 Canvas 가상공간 렌더러 (단독 주택가 도시 + 단독 주택 실내 + 미니맵 + 아바타/말풍선/이모티콘)
  */
 window.MasilRenderer = (function () {
-  const { TOWN_CONFIG, HOUSE_INTERIOR, WALLPAPER_MAP, EMOTE_EMOJI } = window.MasilWorld;
+  const { TOWN_CONFIG, HOUSE_INTERIOR, DRIVING_SCHOOL_INTERIOR, WALLPAPER_MAP, EMOTE_EMOJI } = window.MasilWorld;
 
   function roundRect(ctx, x, y, w, h, r) {
     const radius = Math.min(r, w / 2, h / 2);
@@ -179,7 +179,108 @@ window.MasilRenderer = (function () {
       ctx.fill();
     }
 
-    function drawCommercialBuilding(b) {
+    function drawDrivingSchoolExterior(b, highlight) {
+      // 연습 트랙 마당
+      ctx.fillStyle = '#dfe5ec';
+      roundRect(ctx, b.x - 14, b.y - 10, b.width + 28, b.height + 195, 16);
+      ctx.fill();
+      ctx.strokeStyle = '#9db1c4';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // 미니 주행 연습 트랙 (아스팔트)
+      ctx.fillStyle = '#5f6872';
+      roundRect(ctx, b.x - 2, b.y + b.height + 24, b.width + 4, 132, 12);
+      ctx.fill();
+      ctx.strokeStyle = '#f4d35e';
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([10, 8]);
+      roundRect(ctx, b.x + 16, b.y + b.height + 42, b.width - 32, 96, 8);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // 주황색 라바콘
+      const cones = [
+        [b.x + 12, b.y + b.height + 36],
+        [b.x + b.width - 12, b.y + b.height + 36],
+        [b.x + 12, b.y + b.height + 144],
+        [b.x + b.width - 12, b.y + b.height + 144]
+      ];
+      cones.forEach(([cx, cy]) => {
+        ctx.fillStyle = '#f27405';
+        ctx.beginPath();
+        ctx.arc(cx, cy, 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.beginPath();
+        ctx.arc(cx, cy, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      // 건물 그림자 & 외벽
+      ctx.fillStyle = 'rgba(25, 35, 50, 0.16)';
+      roundRect(ctx, b.x + 8, b.y + 10, b.width, b.height, 12);
+      ctx.fill();
+
+      ctx.fillStyle = '#f7fbff';
+      roundRect(ctx, b.x, b.y + 28, b.width, b.height - 28, 10);
+      ctx.fill();
+      ctx.strokeStyle = '#9bb2c9';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // 파란/노란 교습소 간판 지붕
+      ctx.fillStyle = '#245c94';
+      roundRect(ctx, b.x - 6, b.y, b.width + 12, 46, 10);
+      ctx.fill();
+      ctx.fillStyle = '#f4d35e';
+      ctx.fillRect(b.x + 4, b.y + 40, b.width - 8, 5);
+
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 13px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('🚗 마실 운전교습소', b.x + b.width / 2, b.y + 22);
+
+      // 시뮬레이터 창문 & 정문
+      ctx.fillStyle = '#99d5f2';
+      roundRect(ctx, b.x + 18, b.y + 62, 76, 46, 6);
+      ctx.fill();
+      ctx.fillStyle = '#334e68';
+      ctx.font = 'bold 10px sans-serif';
+      ctx.fillText('모션 드라이브', b.x + 56, b.y + 85);
+
+      ctx.fillStyle = '#2b4c6f';
+      roundRect(ctx, b.x + 114, b.y + 72, 48, 82, 6);
+      ctx.fill();
+      ctx.fillStyle = '#f4d35e';
+      ctx.beginPath();
+      ctx.arc(b.x + 153, b.y + 112, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 입구 표지판
+      ctx.fillStyle = '#245c94';
+      roundRect(ctx, b.doorX - 54, b.doorY - 12, 108, 22, 11);
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.fillText('🚗 교습소 입구', b.doorX, b.doorY);
+
+      if (highlight) {
+        ctx.strokeStyle = '#e06d53';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(b.doorX, b.doorY, 28, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+
+    function drawCommercialBuilding(b, state) {
+      if (b.type === 'driving_school') {
+        const isNear = state.activeAction && state.activeAction.buildingId === b.id;
+        drawDrivingSchoolExterior(b, isNear);
+        return;
+      }
       // 마당/테라스 바닥
       ctx.fillStyle = '#ebe3d3';
       roundRect(ctx, b.x - 14, b.y - 10, b.width + 28, b.height + 52, 14);
@@ -387,9 +488,9 @@ window.MasilRenderer = (function () {
       ctx.arc(f.x, f.y, ripple, 0, Math.PI * 2);
       ctx.stroke();
 
-      // 상가 건물 (마실 카페, 동네 편의점)
+      // 상가 건물 (마실 카페, 운전교습소, 동네 편의점)
       for (const b of TOWN_CONFIG.buildings) {
-        drawCommercialBuilding(b);
+        drawCommercialBuilding(b, state);
       }
 
       // 공용 오브젝트 (마을 게시판, 공원 벤치)
@@ -565,6 +666,121 @@ window.MasilRenderer = (function () {
       ctx.fillText('▼ 여기를 탭하면 밖으로 나가요', door.x, door.y - 34 + bounce);
     }
 
+    function drawDrivingSchoolInterior(state, animTick) {
+      const w = DRIVING_SCHOOL_INTERIOR.width;
+      const h = DRIVING_SCHOOL_INTERIOR.height;
+
+      // 바깥 주택가 마당 미리보기
+      ctx.fillStyle = '#cfe4c2';
+      ctx.fillRect(-700, -700, w + 1400, h + 1400);
+      ctx.fillStyle = '#5f6872';
+      ctx.fillRect(-700, h + 28, w + 1400, 120);
+
+      // 교습소 실내 바닥
+      ctx.fillStyle = '#e7edf3';
+      roundRect(ctx, 24, 24, w - 48, h - 48, 18);
+      ctx.fill();
+
+      // 트랙 매트
+      ctx.fillStyle = '#485461';
+      roundRect(ctx, 68, 140, w - 136, h - 220, 18);
+      ctx.fill();
+      ctx.strokeStyle = '#f4d35e';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([14, 12]);
+      roundRect(ctx, 92, 164, w - 184, h - 268, 14);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // 북쪽 벽 & 안전 수칙 게시판
+      ctx.fillStyle = '#d3e1ee';
+      roundRect(ctx, 24, 24, w - 48, 86, 14);
+      ctx.fill();
+      ctx.strokeStyle = '#6f8aa6';
+      ctx.lineWidth = 5;
+      roundRect(ctx, 24, 24, w - 48, h - 48, 18);
+      ctx.stroke();
+
+      // 교습소 중앙 배너
+      ctx.fillStyle = '#245c94';
+      roundRect(ctx, 200, 40, 360, 48, 10);
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 15px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('🚗 마실 운전교습소 · 3D 운전연습장', 380, 64);
+
+      // 대기 의자 (380, 205)
+      ctx.fillStyle = '#5b8fb9';
+      roundRect(ctx, 340, 188, 80, 34, 8);
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 10px sans-serif';
+      ctx.fillText('대기석', 380, 205);
+
+      // 운전연습 시뮬레이터 2대
+      const sims = DRIVING_SCHOOL_INTERIOR.objects.filter((o) => o.type === 'simulator');
+      const pulse = Math.sin(animTick * 0.1) * 3;
+      sims.forEach((sim, idx) => {
+        const isNear = state.activeAction && state.activeAction.objectId === sim.id;
+
+        // 부스 바닥 패드
+        ctx.fillStyle = isNear ? 'rgba(244, 211, 94, 0.35)' : 'rgba(255, 255, 255, 0.14)';
+        roundRect(ctx, sim.x - 86, sim.y - 68, 172, 136, 16);
+        ctx.fill();
+
+        // 3D 드라이빙 화면 모니터
+        ctx.fillStyle = '#1f2933';
+        roundRect(ctx, sim.x - 66, sim.y - 54, 132, 54, 8);
+        ctx.fill();
+        ctx.fillStyle = '#5ec4f3';
+        roundRect(ctx, sim.x - 58, sim.y - 46, 116, 38, 5);
+        ctx.fill();
+        ctx.fillStyle = '#1e3a5f';
+        ctx.font = 'bold 11px sans-serif';
+        ctx.fillText('Motion Driver 1', sim.x, sim.y - 27);
+
+        // 운전석 & 핸들
+        ctx.fillStyle = '#e06d53';
+        roundRect(ctx, sim.x - 30, sim.y + 8, 60, 40, 10);
+        ctx.fill();
+        ctx.strokeStyle = '#222';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(sim.x, sim.y + 10, 14, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // 안내 배지
+        ctx.fillStyle = '#f4d35e';
+        roundRect(ctx, sim.x - 68, sim.y - 82 + pulse * 0.4, 136, 22, 11);
+        ctx.fill();
+        ctx.fillStyle = '#243b53';
+        ctx.font = 'bold 11px sans-serif';
+        ctx.fillText(`🎮 운전연습 ${idx + 1}번 (탭)`, sim.x, sim.y - 71 + pulse * 0.4);
+
+        if (isNear) {
+          ctx.strokeStyle = '#f4d35e';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(sim.x, sim.y, 76, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      });
+
+      // 출구 문
+      const door = DRIVING_SCHOOL_INTERIOR.exitDoor;
+      ctx.fillStyle = '#e06d53';
+      roundRect(ctx, door.x - 66, door.y - 20, 132, 40, 10);
+      ctx.fill();
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 12px sans-serif';
+      ctx.fillText('🚪 도시로 나가기', door.x, door.y);
+    }
+
     function drawMinimap(state, vw) {
       if (state.roomId !== 'town') return;
       const mw = 108;
@@ -592,6 +808,12 @@ window.MasilRenderer = (function () {
       const p = TOWN_CONFIG.park;
       ctx.fillStyle = 'rgba(151, 191, 139, 0.55)';
       ctx.fillRect(mx + p.x * sx, my + p.y * sy, p.width * sx, p.height * sy);
+
+      // 공용 건물 (운전교습소 강조)
+      for (const b of TOWN_CONFIG.buildings) {
+        ctx.fillStyle = b.type === 'driving_school' ? '#245c94' : '#8c5a3c';
+        ctx.fillRect(mx + b.x * sx, my + b.y * sy, Math.max(5, b.width * sx), Math.max(5, b.height * sy));
+      }
 
       // 집들
       for (const h of state.houses) {
@@ -669,6 +891,8 @@ window.MasilRenderer = (function () {
 
       if (state.roomId === 'town') {
         drawTown(state, animTick);
+      } else if (state.roomId === 'driving_school') {
+        drawDrivingSchoolInterior(state, animTick);
       } else {
         drawHouseInterior(state, animTick);
       }

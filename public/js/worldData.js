@@ -7,14 +7,15 @@ window.MasilWorld = (function () {
     spawnX: 900,
     spawnY: 710,
     park: {
-      x: 520,
+      x: 585,
       y: 460,
-      width: 760,
+      width: 630,
       height: 380,
       fountain: { x: 900, y: 645, radius: 52 }
     },
     buildings: [
       { id: 'cafe_masil', type: 'cafe', label: '마실 카페', x: 90, y: 510, width: 180, height: 150 },
+      { id: 'driving_school', type: 'driving_school', label: '마실 운전교습소', x: 380, y: 470, width: 185, height: 155, doorX: 472, doorY: 652 },
       { id: 'mart_masil', type: 'mart', label: '동네 편의점', x: 1500, y: 510, width: 180, height: 150 }
     ],
     objects: [
@@ -28,7 +29,7 @@ window.MasilWorld = (function () {
     trees: [
       { x: 60, y: 345 }, { x: 400, y: 345 }, { x: 610, y: 345 }, { x: 890, y: 345 }, { x: 1170, y: 345 }, { x: 1380, y: 345 }, { x: 1730, y: 345 },
       { x: 60, y: 945 }, { x: 400, y: 945 }, { x: 610, y: 945 }, { x: 890, y: 945 }, { x: 1170, y: 945 }, { x: 1380, y: 945 }, { x: 1730, y: 945 },
-      { x: 555, y: 495 }, { x: 1245, y: 495 }, { x: 555, y: 805 }, { x: 1245, y: 805 }
+      { x: 615, y: 495 }, { x: 1185, y: 495 }, { x: 615, y: 805 }, { x: 1185, y: 805 }
     ]
   };
 
@@ -58,6 +59,22 @@ window.MasilWorld = (function () {
       { id: 'sofa_main', type: 'sofa', label: '거실 소파', x: 360, y: 205, interactRadius: 68 },
       { id: 'chair_desk', type: 'chair', label: '창가 의자', x: 165, y: 185, interactRadius: 56 },
       { id: 'guestbook_home', type: 'guestbook', label: '집 방명록', x: 565, y: 185, interactRadius: 64 }
+    ]
+  };
+
+  const DRIVING_SCHOOL_URL = 'https://kiuza1004.github.io/motion_driver1/';
+
+  const DRIVING_SCHOOL_INTERIOR = {
+    width: 760,
+    height: 560,
+    walkBounds: { minX: 64, maxX: 696, minY: 108, maxY: 504 },
+    spawnX: 380,
+    spawnY: 410,
+    exitDoor: { x: 380, y: 512, radius: 68 },
+    objects: [
+      { id: 'sim_1', type: 'simulator', label: '운전연습 시뮬레이터 1번', x: 220, y: 245, interactRadius: 86 },
+      { id: 'sim_2', type: 'simulator', label: '운전연습 시뮬레이터 2번', x: 540, y: 245, interactRadius: 86 },
+      { id: 'driving_chair', type: 'chair', label: '교습소 대기 의자', x: 380, y: 205, interactRadius: 58 }
     ]
   };
 
@@ -116,6 +133,8 @@ window.MasilWorld = (function () {
     TOWN_CONFIG,
     BASE_HOUSE_LOTS,
     HOUSE_INTERIOR,
+    DRIVING_SCHOOL_INTERIOR,
+    DRIVING_SCHOOL_URL,
     WALLPAPER_MAP,
     ROOF_PALETTE,
     HAIR_COLORS,
