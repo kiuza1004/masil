@@ -15,6 +15,7 @@ const JS_FILES = [
   'public/js/worldData.js',
   'public/js/joystick.js',
   'public/js/renderer.js',
+  'public/js/musicPlayer.js',
   'public/js/mqttMini.js',
   'public/js/standaloneTransport.js',
   'public/js/app.js',

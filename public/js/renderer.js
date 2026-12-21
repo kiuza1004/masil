@@ -9,6 +9,7 @@ window.MasilRenderer = (function () {
     HOUSE_INTERIOR,
     DRIVING_SCHOOL_INTERIOR,
     ARCADE_INTERIOR,
+    MUSIC_ROOM_INTERIOR,
     WALLPAPER_MAP,
     EMOTE_EMOJI
   } = window.MasilWorld;
@@ -351,6 +352,82 @@ window.MasilRenderer = (function () {
       }
     }
 
+    function drawMusicRoomExterior(b, highlight, animTick, isPlayingTown) {
+      // 음악방 마당
+      ctx.fillStyle = '#f8e6ee';
+      roundRect(ctx, b.x - 14, b.y - 10, b.width + 28, b.height + 64, 16);
+      ctx.fill();
+      ctx.strokeStyle = '#e69db8';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // 그림자 & 외벽
+      ctx.fillStyle = 'rgba(42, 22, 34, 0.16)';
+      roundRect(ctx, b.x + 8, b.y + 10, b.width, b.height, 12);
+      ctx.fill();
+
+      ctx.fillStyle = '#fff5f8';
+      roundRect(ctx, b.x, b.y + 28, b.width, b.height - 28, 10);
+      ctx.fill();
+      ctx.strokeStyle = '#e64980';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // 레코드/코랄 지붕 간판
+      ctx.fillStyle = '#c2255c';
+      roundRect(ctx, b.x - 6, b.y, b.width + 12, 46, 10);
+      ctx.fill();
+      ctx.fillStyle = '#ffd43b';
+      ctx.fillRect(b.x + 4, b.y + 40, b.width - 8, 4);
+
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 13px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('🎵 마실 음악방', b.x + b.width / 2, b.y + 22);
+
+      // 레코드판 창문 & 출입구
+      ctx.fillStyle = '#2b2d42';
+      ctx.beginPath();
+      ctx.arc(b.x + 50, b.y + 86, 22, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ff6b6b';
+      ctx.beginPath();
+      ctx.arc(b.x + 50, b.y + 86, 8, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#a61e4d';
+      roundRect(ctx, b.x + 108, b.y + 70, 48, 76, 6);
+      ctx.fill();
+      ctx.fillStyle = '#ffd43b';
+      ctx.beginPath();
+      ctx.arc(b.x + 146, b.y + 108, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (isPlayingTown) {
+        const floatY = Math.sin(animTick * 0.14) * 5;
+        ctx.fillStyle = '#e64980';
+        ctx.font = 'bold 16px sans-serif';
+        ctx.fillText('♪ ♫', b.x + b.width / 2, b.y - 16 + floatY);
+      }
+
+      // 입구 표지판
+      ctx.fillStyle = '#c2255c';
+      roundRect(ctx, b.doorX - 52, b.doorY - 12, 104, 22, 11);
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.fillText('🎵 음악방 입구', b.doorX, b.doorY);
+
+      if (highlight) {
+        ctx.strokeStyle = '#ffd43b';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(b.doorX, b.doorY, 28, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+
     function drawCommercialBuilding(b, state, animTick) {
       if (b.type === 'driving_school') {
         const isNear = state.activeAction && state.activeAction.buildingId === b.id;
@@ -360,6 +437,12 @@ window.MasilRenderer = (function () {
       if (b.type === 'arcade') {
         const isNear = state.activeAction && state.activeAction.buildingId === b.id;
         drawArcadeExterior(b, isNear, animTick);
+        return;
+      }
+      if (b.type === 'music_room') {
+        const isNear = state.activeAction && state.activeAction.buildingId === b.id;
+        const isPlayingTown = Boolean(state.townMusic && state.townMusic.current);
+        drawMusicRoomExterior(b, isNear, animTick, isPlayingTown);
         return;
       }
       // 마당/테라스 바닥
@@ -501,14 +584,14 @@ window.MasilRenderer = (function () {
       // 인도(보도블록)
       ctx.fillStyle = '#efe7d6';
       ctx.fillRect(0, 296, TOWN_CONFIG.width, 118); // 북쪽 보도+도로
-      ctx.fillRect(0, 886, TOWN_CONFIG.width, 118); // 남쪽 보도+도로
+      ctx.fillRect(0, 986, TOWN_CONFIG.width, 118); // 남쪽 보도+도로
       ctx.fillRect(284, 0, 82, TOWN_CONFIG.height); // 서쪽 세로 도로
       ctx.fillRect(1404, 0, 82, TOWN_CONFIG.height); // 동쪽 세로 도로
 
       // 아스팔트 도로
       ctx.fillStyle = '#6c757d';
       ctx.fillRect(0, 316, TOWN_CONFIG.width, 78);
-      ctx.fillRect(0, 906, TOWN_CONFIG.width, 78);
+      ctx.fillRect(0, 1006, TOWN_CONFIG.width, 78);
       ctx.fillRect(298, 0, 54, TOWN_CONFIG.height);
       ctx.fillRect(1418, 0, 54, TOWN_CONFIG.height);
 
@@ -519,8 +602,8 @@ window.MasilRenderer = (function () {
       ctx.beginPath();
       ctx.moveTo(0, 355);
       ctx.lineTo(TOWN_CONFIG.width, 355);
-      ctx.moveTo(0, 945);
-      ctx.lineTo(TOWN_CONFIG.width, 945);
+      ctx.moveTo(0, 1045);
+      ctx.lineTo(TOWN_CONFIG.width, 1045);
       ctx.moveTo(325, 0);
       ctx.lineTo(325, TOWN_CONFIG.height);
       ctx.moveTo(1445, 0);
@@ -533,7 +616,7 @@ window.MasilRenderer = (function () {
       for (const cx of [620, 900, 1180]) {
         for (let i = 0; i < 4; i += 1) {
           ctx.fillRect(cx - 22 + i * 12, 322, 7, 66);
-          ctx.fillRect(cx - 22 + i * 12, 912, 7, 66);
+          ctx.fillRect(cx - 22 + i * 12, 1012, 7, 66);
         }
       }
 
@@ -990,6 +1073,131 @@ window.MasilRenderer = (function () {
       ctx.fillText('🚪 도시로 나가기', door.x, door.y);
     }
 
+    function drawMusicRoomInterior(state, animTick) {
+      const w = MUSIC_ROOM_INTERIOR.width;
+      const h = MUSIC_ROOM_INTERIOR.height;
+
+      // 바깥 거리 미리보기
+      ctx.fillStyle = '#cfe4c2';
+      ctx.fillRect(-700, -700, w + 1400, h + 1400);
+      ctx.fillStyle = '#f8e6ee';
+      ctx.fillRect(-700, h + 28, w + 1400, 120);
+
+      // 실내 따뜻한 우드 어쿠스틱 바닥
+      ctx.fillStyle = '#f4e3d7';
+      roundRect(ctx, 24, 24, w - 48, h - 48, 18);
+      ctx.fill();
+
+      // 감상실 중앙 카펫
+      ctx.fillStyle = '#4a2c40';
+      roundRect(ctx, 90, 150, w - 180, h - 226, 20);
+      ctx.fill();
+      ctx.strokeStyle = '#e64980';
+      ctx.lineWidth = 3;
+      roundRect(ctx, 110, 170, w - 220, h - 266, 16);
+      ctx.stroke();
+
+      // 북쪽 어쿠스틱 벽 & 배너
+      ctx.fillStyle = '#f2ceda';
+      roundRect(ctx, 24, 24, w - 48, 86, 14);
+      ctx.fill();
+      ctx.strokeStyle = '#c2255c';
+      ctx.lineWidth = 5;
+      roundRect(ctx, 24, 24, w - 48, h - 48, 18);
+      ctx.stroke();
+
+      ctx.fillStyle = '#c2255c';
+      roundRect(ctx, 195, 40, 370, 48, 10);
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 15px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('🎵 마실 음악방 · 사운드 라운지', 380, 64);
+
+      // 대형 스피커 (좌/우)
+      for (const sx of [120, 640]) {
+        ctx.fillStyle = '#2b2d42';
+        roundRect(ctx, sx - 26, 128, 52, 82, 8);
+        ctx.fill();
+        ctx.fillStyle = '#4a4e69';
+        ctx.beginPath();
+        ctx.arc(sx, 152, 12, 0, Math.PI * 2);
+        ctx.arc(sx, 184, 16, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 감상 소파 2개
+      for (const chair of MUSIC_ROOM_INTERIOR.objects.filter((o) => o.type === 'chair')) {
+        ctx.fillStyle = '#f06595';
+        roundRect(ctx, chair.x - 36, chair.y - 18, 72, 36, 10);
+        ctx.fill();
+        ctx.fillStyle = '#c2255c';
+        roundRect(ctx, chair.x - 36, chair.y - 24, 72, 12, 6);
+        ctx.fill();
+      }
+
+      // 중앙 마실 주크박스 (380, 235)
+      const jukebox = MUSIC_ROOM_INTERIOR.objects.find((o) => o.type === 'jukebox');
+      if (jukebox) {
+        const isNear = state.activeAction && state.activeAction.objectId === jukebox.id;
+        const pulse = Math.sin(animTick * 0.12) * 3;
+
+        ctx.fillStyle = isNear ? 'rgba(255, 212, 59, 0.32)' : 'rgba(255, 255, 255, 0.14)';
+        roundRect(ctx, jukebox.x - 95, jukebox.y - 72, 190, 140, 18);
+        ctx.fill();
+
+        // 주크박스 본체
+        ctx.fillStyle = '#2b2d42';
+        roundRect(ctx, jukebox.x - 56, jukebox.y - 54, 112, 102, 24);
+        ctx.fill();
+        ctx.strokeStyle = '#ffd43b';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+
+        // 턴테이블 레코드판
+        ctx.fillStyle = '#e64980';
+        roundRect(ctx, jukebox.x - 42, jukebox.y - 40, 84, 50, 14);
+        ctx.fill();
+        ctx.fillStyle = '#111';
+        ctx.beginPath();
+        ctx.arc(jukebox.x, jukebox.y - 15, 17, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffd43b';
+        ctx.beginPath();
+        ctx.arc(jukebox.x, jukebox.y - 15, 5, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 상단 안내 배지
+        ctx.fillStyle = '#ffd43b';
+        roundRect(ctx, jukebox.x - 86, jukebox.y - 84 + pulse * 0.4, 172, 24, 12);
+        ctx.fill();
+        ctx.fillStyle = '#2b2d42';
+        ctx.font = 'bold 11px sans-serif';
+        ctx.fillText('🎵 주크박스 · 선곡하기 (탭)', jukebox.x, jukebox.y - 72 + pulse * 0.4);
+
+        if (isNear) {
+          ctx.strokeStyle = '#ffd43b';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(jukebox.x, jukebox.y, 82, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+
+      // 출구 문
+      const door = MUSIC_ROOM_INTERIOR.exitDoor;
+      ctx.fillStyle = '#e06d53';
+      roundRect(ctx, door.x - 66, door.y - 20, 132, 40, 10);
+      ctx.fill();
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 12px sans-serif';
+      ctx.fillText('🚪 도시로 나가기', door.x, door.y);
+    }
+
     function drawMinimap(state, vw) {
       if (state.roomId !== 'town') return;
       const mw = 108;
@@ -1011,17 +1219,18 @@ window.MasilRenderer = (function () {
       // 도로 선
       ctx.fillStyle = 'rgba(108, 117, 125, 0.35)';
       ctx.fillRect(mx, my + 316 * sy, mw, 78 * sy);
-      ctx.fillRect(mx, my + 906 * sy, mw, 78 * sy);
+      ctx.fillRect(mx, my + 1006 * sy, mw, 78 * sy);
 
       // 중앙 공원
       const p = TOWN_CONFIG.park;
       ctx.fillStyle = 'rgba(151, 191, 139, 0.55)';
       ctx.fillRect(mx + p.x * sx, my + p.y * sy, p.width * sx, p.height * sy);
 
-      // 공용 건물 (운전교습소 / 오락실 강조)
+      // 공용 건물 (운전교습소 / 오락실 / 음악방 강조)
       for (const b of TOWN_CONFIG.buildings) {
         if (b.type === 'driving_school') ctx.fillStyle = '#245c94';
         else if (b.type === 'arcade') ctx.fillStyle = '#6c5ce7';
+        else if (b.type === 'music_room') ctx.fillStyle = '#e64980';
         else ctx.fillStyle = '#8c5a3c';
         ctx.fillRect(mx + b.x * sx, my + b.y * sy, Math.max(5, b.width * sx), Math.max(5, b.height * sy));
       }
@@ -1106,6 +1315,8 @@ window.MasilRenderer = (function () {
         drawDrivingSchoolInterior(state, animTick);
       } else if (state.roomId === 'arcade') {
         drawArcadeInterior(state, animTick);
+      } else if (state.roomId === 'music_room') {
+        drawMusicRoomInterior(state, animTick);
       } else {
         drawHouseInterior(state, animTick);
       }

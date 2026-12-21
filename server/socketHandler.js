@@ -26,6 +26,80 @@ function attachSocketHandlers(io, store) {
   const rpsGames = new Map();
   // key `${ownerId}:${visitorId}` -> expiry timestamp
   const housePasses = new Map();
+  // 동네 전체 음악 방송 상태 (한 번에 1곡만 재생 + 타 아바타 1곡씩 예약)
+  const townMusic = {
+    rev: 0,
+    current: null,
+    queue: []
+  };
+  let townMusicTimer = null;
+
+  function sanitizeSong(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const url = String(raw.url || '').trim();
+    if (!/^https?:\/\//i.test(url)) return null;
+    const title = String(raw.title || '제목 없음').trim().slice(0, 60) || '제목 없음';
+    const id = String(raw.id || url).trim().slice(0, 120);
+    return { id, title, url };
+  }
+
+  function serializeTownMusic() {
+    return {
+      rev: townMusic.rev,
+      current: townMusic.current,
+      queue: townMusic.queue
+    };
+  }
+
+  function broadcastTownMusic() {
+    io.emit('music:state', serializeTownMusic());
+  }
+
+  function scheduleTownMusicSafetyTimer() {
+    if (townMusicTimer) {
+      clearTimeout(townMusicTimer);
+      townMusicTimer = null;
+    }
+    if (!townMusic.current) return;
+    const playId = townMusic.current.playId;
+    const durMs = Math.max(8000, Math.min(900000, (Number(townMusic.current.durationSec) || 240) * 1000 + 3000));
+    townMusicTimer = setTimeout(() => {
+      if (townMusic.current && townMusic.current.playId === playId) {
+        advanceTownMusic();
+      }
+    }, durMs);
+  }
+
+  function advanceTownMusic() {
+    if (townMusic.queue.length > 0) {
+      const next = townMusic.queue.shift();
+      townMusic.current = {
+        playId: `play-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        song: next.song,
+        requestedById: next.requestedById,
+        requestedByName: next.requestedByName,
+        startedAt: Date.now(),
+        durationSec: next.durationSec || 240
+      };
+      townMusic.rev += 1;
+      scheduleTownMusicSafetyTimer();
+      broadcastTownMusic();
+      io.emit('chat:message', {
+        id: `mus-${Date.now()}`,
+        kind: 'system',
+        message: `🎵 예약곡 재생: [${next.song.title}] (신청: ${next.requestedByName})`,
+        timestamp: Date.now()
+      });
+    } else {
+      townMusic.current = null;
+      townMusic.rev += 1;
+      if (townMusicTimer) {
+        clearTimeout(townMusicTimer);
+        townMusicTimer = null;
+      }
+      broadcastTownMusic();
+    }
+  }
 
   function getRoomPlayers(roomId) {
     const list = [];
@@ -163,6 +237,7 @@ function attachSocketHandlers(io, store) {
     const homeRoomId = `house:${user.id}`;
     switchRoom(socket, player, homeRoomId, HOUSE_INTERIOR.spawnX, HOUSE_INTERIOR.spawnY);
     broadcastHouses();
+    socket.emit('music:state', serializeTownMusic());
     socket.broadcast.emit('chat:message', {
       id: `join-${Date.now()}-${user.id}`,
       kind: 'system',
@@ -285,6 +360,112 @@ function attachSocketHandlers(io, store) {
         message: `🕹️ ${player.nickname}님이 [${label}] 게임기를 시작했습니다!`,
         timestamp: Date.now()
       });
+    });
+
+    // 동네 전체 음악 방송 재생 / 예약 (한 번에 1곡 재생, 타 아바타 1곡씩 예약)
+    function handleTownMusicRequest(payload) {
+      const song = sanitizeSong(payload && payload.song);
+      if (!song) {
+        socket.emit('notice', { type: 'error', message: '유효하지 않은 음원 주소입니다.' });
+        return;
+      }
+      const durationSec = Number.isFinite(Number(payload && payload.durationSec))
+        ? Math.max(5, Math.min(900, Math.round(Number(payload.durationSec))))
+        : 240;
+
+      if (!townMusic.current) {
+        townMusic.current = {
+          playId: `play-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          song,
+          requestedById: player.id,
+          requestedByName: player.nickname,
+          startedAt: Date.now(),
+          durationSec
+        };
+        townMusic.rev += 1;
+        scheduleTownMusicSafetyTimer();
+        broadcastTownMusic();
+        io.emit('chat:message', {
+          id: `mus-${Date.now()}`,
+          kind: 'system',
+          message: `🎵 ${player.nickname}님이 동네 전체에 [${song.title}]을(를) 틀었습니다!`,
+          timestamp: Date.now()
+        });
+        return;
+      }
+
+      if (townMusic.current.requestedById === player.id) {
+        socket.emit('notice', {
+          type: 'info',
+          message: '현재 회원님이 신청한 곡이 재생 중입니다. 곡이 끝난 뒤 다시 예약할 수 있습니다.'
+        });
+        return;
+      }
+
+      if (townMusic.queue.some((q) => q.requestedById === player.id)) {
+        socket.emit('notice', {
+          type: 'info',
+          message: '이미 예약곡 1곡이 등록되어 있습니다. (1인당 1곡씩 예약 가능)'
+        });
+        return;
+      }
+
+      townMusic.queue.push({
+        queueId: `q-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        song,
+        requestedById: player.id,
+        requestedByName: player.nickname,
+        durationSec,
+        queuedAt: Date.now()
+      });
+      townMusic.rev += 1;
+      broadcastTownMusic();
+      io.emit('chat:message', {
+        id: `musq-${Date.now()}`,
+        kind: 'system',
+        message: `📅 ${player.nickname}님이 동네 음악 [${song.title}]을(를) 예약했습니다! (대기 ${townMusic.queue.length}곡)`,
+        timestamp: Date.now()
+      });
+    }
+
+    socket.on('music:play_town', handleTownMusicRequest);
+    socket.on('music:reserve_town', handleTownMusicRequest);
+
+    socket.on('music:cancel_reserve', () => {
+      const before = townMusic.queue.length;
+      townMusic.queue = townMusic.queue.filter((q) => q.requestedById !== player.id);
+      if (townMusic.queue.length !== before) {
+        townMusic.rev += 1;
+        broadcastTownMusic();
+        socket.emit('notice', { type: 'info', message: '동네 음악 예약을 취소했습니다.' });
+      }
+    });
+
+    socket.on('music:duration', (payload) => {
+      if (!townMusic.current || !payload) return;
+      if (townMusic.current.playId !== payload.playId) return;
+      const sec = Number(payload.durationSec);
+      if (Number.isFinite(sec) && sec >= 3 && sec <= 900) {
+        townMusic.current.durationSec = Math.round(sec);
+        scheduleTownMusicSafetyTimer();
+      }
+    });
+
+    socket.on('music:ended', (payload) => {
+      if (!townMusic.current || !payload) return;
+      if (townMusic.current.playId !== payload.playId) return;
+      const elapsed = Date.now() - townMusic.current.startedAt;
+      if (townMusic.current.requestedById !== player.id && elapsed < 3000) return;
+      advanceTownMusic();
+    });
+
+    socket.on('music:stop_town', () => {
+      if (!townMusic.current) return;
+      if (townMusic.current.requestedById !== player.id) {
+        socket.emit('notice', { type: 'warn', message: '현재 곡을 재생 중인 주민만 중지할 수 있습니다.' });
+        return;
+      }
+      advanceTownMusic();
     });
 
     // 집으로 들어가기 (내 집 또는 이웃 집)

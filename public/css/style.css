@@ -380,6 +380,120 @@ html, body {
   color: #fff;
 }
 
+.icon-pill-btn.music-cta {
+  background: #c2255c;
+  border-color: #c2255c;
+  color: #fff;
+}
+
+.music-mini-bar {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  max-width: min(86vw, 430px);
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: rgba(43, 45, 66, 0.88);
+  color: #fff;
+  font-size: 12px;
+  backdrop-filter: blur(6px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+}
+
+.music-mini-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.music-mini-title {
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.music-mini-sub {
+  font-size: 10px;
+  color: #f8c6d8;
+}
+
+.music-mini-actions {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.music-mini-btn {
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  border-radius: 8px;
+  height: 28px;
+  padding: 0 8px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.music-mini-btn.blocked {
+  background: #e03131;
+  border-color: #e03131;
+}
+
+.music-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  background: #efe9de;
+  padding: 4px;
+  border-radius: 12px;
+  margin-bottom: 12px;
+}
+
+.music-tab {
+  border: none;
+  background: transparent;
+  padding: 9px 6px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.music-tab.active {
+  background: var(--surface-solid);
+  color: #c2255c;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+}
+
+.song-check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.song-check-row input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: #c2255c;
+  flex-shrink: 0;
+}
+
+.song-title-ellipsis {
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .modal-sheet.modal-wide {
   max-width: 920px;
   width: 96vw;

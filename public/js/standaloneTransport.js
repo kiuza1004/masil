@@ -225,6 +225,62 @@ window.MasilStandalone = (function () {
     let seq = 0;
     let mqttClient = null;
     let closed = false;
+    const townMusic = { rev: 0, current: null, queue: [] };
+    const endedPlayIds = new Set();
+
+    function sanitizeSong(raw) {
+      if (!raw || typeof raw !== 'object') return null;
+      const url = String(raw.url || '').trim();
+      if (!/^https?:\/\//i.test(url)) return null;
+      const title = String(raw.title || '제목 없음').trim().slice(0, 60) || '제목 없음';
+      const id = String(raw.id || url).trim().slice(0, 120);
+      return { id, title, url };
+    }
+
+    function emitMusicState() {
+      fire('music:state', {
+        rev: townMusic.rev,
+        current: townMusic.current,
+        queue: townMusic.queue.slice()
+      });
+    }
+
+    function sortMusicQueue() {
+      townMusic.queue.sort((a, b) => {
+        if (a.queuedAt !== b.queuedAt) return a.queuedAt - b.queuedAt;
+        return String(a.requestedById).localeCompare(String(b.requestedById));
+      });
+    }
+
+    function advanceLocalMusic(endedPlayId, nextPlayId, nextStartedAt) {
+      if (!townMusic.current || townMusic.current.playId !== endedPlayId) return false;
+      if (endedPlayIds.has(endedPlayId)) return false;
+      endedPlayIds.add(endedPlayId);
+      if (townMusic.queue.length > 0) {
+        const next = townMusic.queue.shift();
+        townMusic.current = {
+          playId: nextPlayId || `play-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          song: next.song,
+          requestedById: next.requestedById,
+          requestedByName: next.requestedByName,
+          startedAt: nextStartedAt || Date.now(),
+          durationSec: next.durationSec || 240
+        };
+        townMusic.rev += 1;
+        emitMusicState();
+        fire('chat:message', {
+          id: `mus-${Date.now()}`,
+          kind: 'system',
+          message: `🎵 예약곡 재생: [${next.song.title}] (신청: ${next.requestedByName})`,
+          timestamp: Date.now()
+        });
+      } else {
+        townMusic.current = null;
+        townMusic.rev += 1;
+        emitMusicState();
+      }
+      return true;
+    }
 
     function fire(ev, payload) {
       const fns = listeners.get(ev);
@@ -425,7 +481,19 @@ window.MasilStandalone = (function () {
             fire('player:joined', { ...mergedPeer });
           }
           if (msg.type === 'hello') {
-            post('hello_ack', { player: { ...selfState }, house: getSelfHouseMeta() });
+            post('hello_ack', {
+              player: { ...selfState },
+              house: getSelfHouseMeta(),
+              townMusic: (townMusic.current || townMusic.queue.length > 0) ? townMusic : null
+            });
+          } else if (msg.type === 'hello_ack' && msg.data && msg.data.townMusic) {
+            const incoming = msg.data.townMusic;
+            if (!townMusic.current && townMusic.queue.length === 0 && (incoming.current || (incoming.queue && incoming.queue.length))) {
+              townMusic.rev = incoming.rev || 1;
+              townMusic.current = incoming.current || null;
+              townMusic.queue = Array.isArray(incoming.queue) ? incoming.queue.slice() : [];
+              emitMusicState();
+            }
           }
         } else {
           // room 변경 감지
@@ -562,6 +630,89 @@ window.MasilStandalone = (function () {
           });
           rpsPending.delete(g.gameId);
         }
+      } else if (msg.type === 'music_play') {
+        const track = msg.data && msg.data.track;
+        if (!track || !track.song) return;
+        if (!townMusic.current) {
+          townMusic.current = track;
+          townMusic.rev += 1;
+          emitMusicState();
+          fire('chat:message', {
+            id: `mus-${now}-${track.requestedById}`,
+            kind: 'system',
+            message: `🎵 ${track.requestedByName}님이 동네 전체에 [${track.song.title}]을(를) 틀었습니다!`,
+            timestamp: now
+          });
+        } else if (
+          track.playId !== townMusic.current.playId &&
+          Math.abs(track.startedAt - townMusic.current.startedAt) < 5000
+        ) {
+          // 동시 재생 충돌 시 시간/아이디 순으로 승자 결정, 다른 곡은 예약열 맨 앞으로 이동
+          const incomingWins =
+            track.startedAt < townMusic.current.startedAt ||
+            (track.startedAt === townMusic.current.startedAt && track.requestedById < townMusic.current.requestedById);
+          const loser = incomingWins ? townMusic.current : track;
+          if (incomingWins) townMusic.current = track;
+          if (!townMusic.queue.some((q) => q.requestedById === loser.requestedById)) {
+            townMusic.queue.unshift({
+              queueId: `q-${loser.startedAt}-${loser.requestedById}`,
+              song: loser.song,
+              requestedById: loser.requestedById,
+              requestedByName: loser.requestedByName,
+              durationSec: loser.durationSec || 240,
+              queuedAt: loser.startedAt
+            });
+          }
+          townMusic.rev += 1;
+          emitMusicState();
+        }
+      } else if (msg.type === 'music_reserve') {
+        const entry = msg.data && msg.data.entry;
+        if (!entry || !entry.song) return;
+        if (!townMusic.current) {
+          townMusic.current = {
+            playId: `play-${entry.queuedAt}-${entry.requestedById}`,
+            song: entry.song,
+            requestedById: entry.requestedById,
+            requestedByName: entry.requestedByName,
+            startedAt: Date.now(),
+            durationSec: entry.durationSec || 240
+          };
+          townMusic.rev += 1;
+          emitMusicState();
+          return;
+        }
+        if (
+          townMusic.current.requestedById !== entry.requestedById &&
+          !townMusic.queue.some((q) => q.requestedById === entry.requestedById)
+        ) {
+          townMusic.queue.push(entry);
+          sortMusicQueue();
+          townMusic.rev += 1;
+          emitMusicState();
+          fire('chat:message', {
+            id: `musq-${now}-${entry.requestedById}`,
+            kind: 'system',
+            message: `📅 ${entry.requestedByName}님이 동네 음악 [${entry.song.title}]을(를) 예약했습니다! (대기 ${townMusic.queue.length}곡)`,
+            timestamp: now
+          });
+        }
+      } else if (msg.type === 'music_cancel') {
+        const uid = msg.data && msg.data.userId;
+        const before = townMusic.queue.length;
+        townMusic.queue = townMusic.queue.filter((q) => q.requestedById !== uid);
+        if (townMusic.queue.length !== before) {
+          townMusic.rev += 1;
+          emitMusicState();
+        }
+      } else if (msg.type === 'music_duration') {
+        if (townMusic.current && msg.data && townMusic.current.playId === msg.data.playId) {
+          townMusic.current.durationSec = msg.data.durationSec;
+        }
+      } else if (msg.type === 'music_advance') {
+        if (msg.data && msg.data.endedPlayId) {
+          advanceLocalMusic(msg.data.endedPlayId, msg.data.nextPlayId, msg.data.startedAt);
+        }
       }
     }
 
@@ -601,6 +752,19 @@ window.MasilStandalone = (function () {
         }
       }
       if (changed) emitOnline();
+
+      // 재생 중인 동네 음악의 최대 재생시간 초과 시 자동 다음 곡 전환 (DJ가 이탈한 경우 보호)
+      if (townMusic.current) {
+        const durMs = Math.max(8000, Math.min(900000, (Number(townMusic.current.durationSec) || 240) * 1000 + 4000));
+        if (Date.now() - townMusic.current.startedAt > durMs) {
+          const endedId = townMusic.current.playId;
+          const nextId = `play-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+          const nextStart = Date.now();
+          if (advanceLocalMusic(endedId, nextId, nextStart)) {
+            post('music_advance', { endedPlayId: endedId, nextPlayId: nextId, startedAt: nextStart });
+          }
+        }
+      }
     }, 4000);
 
     setTimeout(() => {
@@ -885,6 +1049,99 @@ window.MasilStandalone = (function () {
             db.houseGuestbooks[ownerId].push(entry);
             saveDb(db);
             fire('guestbook:list', { scope: 'house', ownerId, entries: db.houseGuestbooks[ownerId].slice(-30).reverse() });
+          }
+        } else if (ev === 'music:play_town' || ev === 'music:reserve_town') {
+          const song = sanitizeSong(payload && payload.song);
+          if (!song) {
+            fire('notice', { message: '유효하지 않은 음원 주소입니다.' });
+            return;
+          }
+          const durationSec = Number.isFinite(Number(payload && payload.durationSec))
+            ? Math.max(5, Math.min(900, Math.round(Number(payload.durationSec))))
+            : 240;
+
+          if (!townMusic.current) {
+            const track = {
+              playId: `play-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              song,
+              requestedById: selfState.id,
+              requestedByName: selfState.nickname,
+              startedAt: Date.now(),
+              durationSec
+            };
+            townMusic.current = track;
+            townMusic.rev += 1;
+            emitMusicState();
+            fire('chat:message', {
+              id: `mus-${Date.now()}`,
+              kind: 'system',
+              message: `🎵 ${selfState.nickname}님이 동네 전체에 [${song.title}]을(를) 틀었습니다!`,
+              timestamp: Date.now()
+            });
+            post('music_play', { track });
+            return;
+          }
+
+          if (townMusic.current.requestedById === selfState.id) {
+            fire('notice', { message: '현재 회원님이 신청한 곡이 재생 중입니다. 곡이 끝난 뒤 다시 예약할 수 있습니다.' });
+            return;
+          }
+          if (townMusic.queue.some((q) => q.requestedById === selfState.id)) {
+            fire('notice', { message: '이미 예약곡 1곡이 등록되어 있습니다. (1인당 1곡씩 예약 가능)' });
+            return;
+          }
+
+          const entry = {
+            queueId: `q-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            song,
+            requestedById: selfState.id,
+            requestedByName: selfState.nickname,
+            durationSec,
+            queuedAt: Date.now()
+          };
+          townMusic.queue.push(entry);
+          sortMusicQueue();
+          townMusic.rev += 1;
+          emitMusicState();
+          fire('chat:message', {
+            id: `musq-${Date.now()}`,
+            kind: 'system',
+            message: `📅 ${selfState.nickname}님이 동네 음악 [${song.title}]을(를) 예약했습니다! (대기 ${townMusic.queue.length}곡)`,
+            timestamp: Date.now()
+          });
+          post('music_reserve', { entry });
+        } else if (ev === 'music:cancel_reserve') {
+          const before = townMusic.queue.length;
+          townMusic.queue = townMusic.queue.filter((q) => q.requestedById !== selfState.id);
+          if (townMusic.queue.length !== before) {
+            townMusic.rev += 1;
+            emitMusicState();
+            fire('notice', { message: '동네 음악 예약을 취소했습니다.' });
+            post('music_cancel', { userId: selfState.id });
+          }
+        } else if (ev === 'music:duration') {
+          if (townMusic.current && payload && townMusic.current.playId === payload.playId) {
+            const sec = Number(payload.durationSec);
+            if (Number.isFinite(sec) && sec >= 3 && sec <= 900) {
+              townMusic.current.durationSec = Math.round(sec);
+              post('music_duration', { playId: payload.playId, durationSec: townMusic.current.durationSec });
+            }
+          }
+        } else if (ev === 'music:ended' || ev === 'music:stop_town') {
+          if (!townMusic.current) return;
+          if (ev === 'music:stop_town' && townMusic.current.requestedById !== selfState.id) {
+            fire('notice', { message: '현재 곡을 재생 중인 주민만 중지할 수 있습니다.' });
+            return;
+          }
+          if (ev === 'music:ended') {
+            if (!payload || payload.playId !== townMusic.current.playId) return;
+            if (townMusic.current.requestedById !== selfState.id && Date.now() - townMusic.current.startedAt < 3000) return;
+          }
+          const endedId = townMusic.current.playId;
+          const nextId = `play-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+          const nextStart = Date.now();
+          if (advanceLocalMusic(endedId, nextId, nextStart)) {
+            post('music_advance', { endedPlayId: endedId, nextPlayId: nextId, startedAt: nextStart });
           }
         }
       },

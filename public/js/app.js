@@ -7,6 +7,7 @@
     DRIVING_SCHOOL_INTERIOR,
     DRIVING_SCHOOL_URL,
     ARCADE_INTERIOR,
+    MUSIC_ROOM_INTERIOR,
     PUBLIC_INTERIORS,
     WALLPAPER_MAP,
     ROOF_PALETTE,
@@ -48,8 +49,10 @@
   const btnDrivingPractice = document.getElementById('btnDrivingPractice');
   const btnArcadeDefense = document.getElementById('btnArcadeDefense');
   const btnArcadeFighter = document.getElementById('btnArcadeFighter');
+  const btnMusicRoomOpen = document.getElementById('btnMusicRoomOpen');
   const btnHouseSettings = document.getElementById('btnHouseSettings');
   const btnContextAction = document.getElementById('btnContextAction');
+  const musicMiniBar = document.getElementById('musicMiniBar');
   const toastStack = document.getElementById('toastStack');
   const chatLog = document.getElementById('chatLog');
   const chatForm = document.getElementById('chatForm');
@@ -88,6 +91,10 @@
     pendingEnterBuildingId: null,
     pendingDrivingPractice: false,
     pendingArcadeMachine: null,
+    pendingMusicModal: false,
+    musicModalTab: 'solo', // 'solo' | 'town'
+    musicModalOpen: false,
+    townMusic: { rev: 0, current: null, queue: [] },
     canvasDragging: false,
     selectedPlayerId: null,
     activeAction: null,
@@ -102,6 +109,18 @@
     document.getElementById('joystickKnob')
   );
   const renderer = window.MasilRenderer.createRenderer(worldCanvas);
+  const musicPlayer = window.MasilMusicPlayer.createPlayer({
+    emitSocket(ev, payload) {
+      if (state.socket) state.socket.emit(ev, payload);
+    },
+    onUpdate(snap) {
+      state.townMusic = snap.townState;
+      renderMusicMiniBar(snap);
+      if (state.musicModalOpen) {
+        renderMusicRoomModalContent(snap);
+      }
+    }
+  });
 
   // ===== 유틸리티 =====
   function escapeHtml(text) {
@@ -157,6 +176,7 @@
   }
 
   function closeModal() {
+    state.musicModalOpen = false;
     modalBackdrop.classList.add('hidden');
     modalSheet.classList.remove('modal-wide');
     modalSheet.innerHTML = '';
@@ -299,6 +319,8 @@
       ? window.MasilStandalone.createSocket(token, state.channelCode)
       : window.io(state.serverBase || undefined, { auth: { token } });
     state.socket = socket;
+    musicPlayer.setUser(user.id);
+    musicPlayer.fetchCatalog(false);
 
     socket.on('transport:status', ({ status }) => {
       state.transportStatus = status;
@@ -325,6 +347,7 @@
       state.pendingEnterBuildingId = null;
       state.pendingDrivingPractice = false;
       state.pendingArcadeMachine = null;
+      state.pendingMusicModal = false;
       state.selectedPlayerId = null;
       state.players.clear();
 
@@ -362,6 +385,8 @@
         where = '🚗 마실 운전교습소에 입장했습니다! 시뮬레이터를 탭하거나 상단 [운전연습 시작]을 누르세요.';
       } else if (data.roomId === 'arcade') {
         where = '🕹️ 마실 오락실에 입장했습니다! [디펜스게임] 또는 [모션 격투기게임] 게임기를 선택하세요.';
+      } else if (data.roomId === 'music_room') {
+        where = '🎵 마실 음악방에 입장했습니다! 주크박스를 탭하거나 상단 [음악 선곡·재생]을 누르세요.';
       } else {
         where = `${(data.houseMeta && data.houseMeta.title) || '내 집'}에 입장했습니다. 아래 문으로 나가면 도시로 이동해요.`;
       }
@@ -519,6 +544,10 @@
       renderGuestbookModal(data);
     });
 
+    socket.on('music:state', (musicState) => {
+      musicPlayer.handleTownMusicState(musicState);
+    });
+
     if (!state.loopRunning) {
       state.loopRunning = true;
       requestAnimationFrame(gameLoop);
@@ -535,6 +564,7 @@
     state.token = null;
     state.user = null;
     state.players.clear();
+    musicPlayer.resetOnLogout();
     closeModal();
     gameScreen.classList.add('hidden');
     authScreen.classList.remove('hidden');
@@ -545,6 +575,7 @@
     const isTown = state.roomId === 'town';
     const isDrivingSchool = state.roomId === 'driving_school';
     const isArcade = state.roomId === 'arcade';
+    const isMusicRoom = state.roomId === 'music_room';
     const isMyHouse = state.roomId === `house:${state.user.id}`;
 
     btnExitHouse.classList.toggle('hidden', isTown);
@@ -552,6 +583,7 @@
     btnDrivingPractice.classList.toggle('hidden', !isDrivingSchool);
     if (btnArcadeDefense) btnArcadeDefense.classList.toggle('hidden', !isArcade);
     if (btnArcadeFighter) btnArcadeFighter.classList.toggle('hidden', !isArcade);
+    if (btnMusicRoomOpen) btnMusicRoomOpen.classList.toggle('hidden', !isMusicRoom);
     btnHouseSettings.classList.toggle('hidden', !isMyHouse);
 
     const netTag = state.mode === 'server'
@@ -561,13 +593,16 @@
 
     if (isTown) {
       locationTitle.textContent = '🌳 마실 단독 주택가 도시';
-      locationSub.textContent = `${netTag} · 오락실·운전교습소·공원 교류`;
+      locationSub.textContent = `${netTag} · 오락실·음악방·교습소·공원`;
     } else if (isDrivingSchool) {
       locationTitle.textContent = '🚗 마실 운전교습소';
       locationSub.textContent = `${netTag} · Motion Driver 1 운전연습장`;
     } else if (isArcade) {
       locationTitle.textContent = '🕹️ 마실 오락실';
       locationSub.textContent = `${netTag} · 디펜스게임 · 모션 격투기게임`;
+    } else if (isMusicRoom) {
+      locationTitle.textContent = '🎵 마실 음악방';
+      locationSub.textContent = `${netTag} · 혼자 순차듣기 · 동네 방송`;
     } else {
       const meta = state.houseMeta || {};
       const lockBadge = meta.isOpen ? '🔓 열림' : '🔒 잠김';
@@ -595,7 +630,9 @@
         ? '도시'
         : (msg.roomId === 'driving_school'
           ? '교습소'
-          : (msg.roomId === 'arcade' ? '오락실' : '집'));
+          : (msg.roomId === 'arcade'
+            ? '오락실'
+            : (msg.roomId === 'music_room' ? '음악방' : '집')));
       el.textContent = `[전체·${roomTag}] ${msg.senderName}: ${msg.message}`;
     } else {
       el.textContent = `${msg.senderName}: ${msg.message}`;
@@ -653,6 +690,9 @@
   if (btnArcadeFighter) {
     btnArcadeFighter.addEventListener('click', () => openArcadeMachineById('arcade_fighter'));
   }
+  if (btnMusicRoomOpen) {
+    btnMusicRoomOpen.addEventListener('click', openMusicRoomModal);
+  }
 
   btnLogout.addEventListener('click', logout);
 
@@ -682,6 +722,8 @@
       openDrivingPracticeModal();
     } else if (act.type === 'arcade_game') {
       openArcadeMachineById(act.objectId);
+    } else if (act.type === 'music_jukebox') {
+      openMusicRoomModal();
     } else if (act.type === 'board') {
       state.socket.emit('guestbook:get', { scope: 'town' });
     } else if (act.type === 'guestbook') {
@@ -724,12 +766,13 @@
         state.pendingEnterBuildingId = null;
         state.pendingDrivingPractice = false;
         state.pendingArcadeMachine = null;
+        state.pendingMusicModal = false;
         openPlayerInteractionModal(p);
         return;
       }
     }
 
-    // 2. 실내(집/운전교습소/오락실)에서 현관문을 탭하면 문으로 걸어가서 자동 퇴장
+    // 2. 실내(집/운전교습소/오락실/음악방)에서 현관문을 탭하면 문으로 걸어가서 자동 퇴장
     if (state.roomId.startsWith('house:') || PUBLIC_INTERIORS[state.roomId]) {
       const interior = PUBLIC_INTERIORS[state.roomId] || HOUSE_INTERIOR;
       const door = interior.exitDoor;
@@ -738,6 +781,7 @@
         state.pendingExitHouse = true;
         state.pendingDrivingPractice = false;
         state.pendingArcadeMachine = null;
+        state.pendingMusicModal = false;
         state.moveTarget = { x: door.x, y: door.y - 12 };
         return;
       }
@@ -751,6 +795,7 @@
           state.pendingExitHouse = false;
           state.pendingDrivingPractice = true;
           state.pendingArcadeMachine = null;
+          state.pendingMusicModal = false;
           state.moveTarget = { x: obj.x, y: obj.y + 42 };
           showToast(`${obj.label}로 이동해 운전연습을 시작합니다.`, 1800);
           return;
@@ -766,6 +811,7 @@
           state.pendingExitHouse = false;
           state.pendingDrivingPractice = false;
           state.pendingArcadeMachine = obj.id;
+          state.pendingMusicModal = false;
           state.moveTarget = { x: obj.x, y: obj.y + 48 };
           showToast(`🕹️ [${obj.label}] 게임기로 이동합니다.`, 1800);
           return;
@@ -773,7 +819,22 @@
       }
     }
 
-    // 3. 마을에서 공용 건물(운전교습소/오락실) 또는 주택 대문/건물을 탭한 경우 입구 앞으로 이동
+    // 2-3. 음악방 안에서 주크박스를 탭하면 이동 후 자동 선곡 창 열기
+    if (state.roomId === 'music_room') {
+      const jb = MUSIC_ROOM_INTERIOR.objects.find((o) => o.type === 'jukebox');
+      if (jb && Math.hypot(worldPos.x - jb.x, worldPos.y - jb.y) <= 92) {
+        state.selectedPlayerId = null;
+        state.pendingExitHouse = false;
+        state.pendingDrivingPractice = false;
+        state.pendingArcadeMachine = null;
+        state.pendingMusicModal = true;
+        state.moveTarget = { x: jb.x, y: jb.y + 48 };
+        showToast('🎵 마실 주크박스로 이동합니다.', 1800);
+        return;
+      }
+    }
+
+    // 3. 마을에서 공용 건물(운전교습소/오락실/음악방) 또는 주택 대문/건물을 탭한 경우 입구 앞으로 이동
     if (state.roomId === 'town') {
       for (const b of TOWN_CONFIG.buildings) {
         if (!PUBLIC_INTERIORS[b.id]) continue;
@@ -814,6 +875,7 @@
     state.pendingEnterBuildingId = null;
     state.pendingDrivingPractice = false;
     state.pendingArcadeMachine = null;
+    state.pendingMusicModal = false;
     state.canvasDragging = true;
     state.moveTarget = clampLocal(worldPos.x, worldPos.y);
   });
@@ -924,6 +986,262 @@
     );
   }
 
+  // ===== 음악 미니 바 & 마실 음악방 모달 =====
+  function renderMusicMiniBar(snap) {
+    if (!musicMiniBar || !state.user) return;
+    const townCur = snap.townState && snap.townState.current;
+    const isSolo = snap.mode === 'solo' && snap.soloCurrent;
+
+    if (!isSolo && !townCur) {
+      musicMiniBar.classList.add('hidden');
+      musicMiniBar.innerHTML = '';
+      return;
+    }
+
+    musicMiniBar.classList.remove('hidden');
+    if (isSolo) {
+      const idxText = `${snap.soloIndex + 1}/${snap.soloQueue.length}`;
+      musicMiniBar.innerHTML = `
+        <div class="music-mini-info">
+          <div class="music-mini-title">🎧 ${escapeHtml(snap.soloCurrent.title)}</div>
+          <div class="music-mini-sub">혼자 순차듣기 (${idxText})${townCur ? ' · 동네방송 대기' : ''}</div>
+        </div>
+        <div class="music-mini-actions">
+          <button class="music-mini-btn" id="mbPrev" type="button">⏮</button>
+          <button class="music-mini-btn" id="mbToggle" type="button">${snap.isPlaying ? '⏸' : '▶'}</button>
+          <button class="music-mini-btn" id="mbNext" type="button">⏭</button>
+          <button class="music-mini-btn" id="mbStop" type="button">⏹</button>
+        </div>
+      `;
+      document.getElementById('mbPrev').addEventListener('click', () => musicPlayer.prevSoloTrack());
+      document.getElementById('mbToggle').addEventListener('click', () => musicPlayer.togglePlayPause());
+      document.getElementById('mbNext').addEventListener('click', () => musicPlayer.nextSoloTrack());
+      document.getElementById('mbStop').addEventListener('click', () => musicPlayer.stopSolo());
+      return;
+    }
+
+    // 동네 전체 방송 중
+    const qLen = (snap.townState && snap.townState.queue && snap.townState.queue.length) || 0;
+    const isDj = townCur.requestedById === state.user.id;
+    const subText = snap.blockTownMusic
+      ? '동네 음악 차단됨 (나에게 들리지 않음)'
+      : `신청: ${townCur.requestedByName}${qLen > 0 ? ` · 예약 ${qLen}곡` : ''}`;
+
+    musicMiniBar.innerHTML = `
+      <div class="music-mini-info">
+        <div class="music-mini-title">📢 ${escapeHtml(townCur.song.title)}</div>
+        <div class="music-mini-sub">${escapeHtml(subText)}</div>
+      </div>
+      <div class="music-mini-actions">
+        ${snap.needsTapToResume && !snap.blockTownMusic ? '<button class="music-mini-btn" id="mbResume" type="button">▶ 듣기</button>' : ''}
+        ${isDj ? '<button class="music-mini-btn" id="mbTownStop" type="button">⏹ 내 방송 종료</button>' : ''}
+        <button class="music-mini-btn ${snap.blockTownMusic ? 'blocked' : ''}" id="mbBlockToggle" type="button">
+          ${snap.blockTownMusic ? '🔇 차단됨(해제)' : '🔇 동네음악 차단'}
+        </button>
+      </div>
+    `;
+    const resumeBtn = document.getElementById('mbResume');
+    if (resumeBtn) resumeBtn.addEventListener('click', () => musicPlayer.togglePlayPause());
+    const stopTownBtn = document.getElementById('mbTownStop');
+    if (stopTownBtn) stopTownBtn.addEventListener('click', () => state.socket && state.socket.emit('music:stop_town'));
+    document.getElementById('mbBlockToggle').addEventListener('click', () => {
+      musicPlayer.setTownBlocked(!snap.blockTownMusic);
+      showToast(
+        !snap.blockTownMusic
+          ? '🔇 동네 전체 음악을 차단했습니다. (혼자 듣기는 계속 사용 가능)'
+          : '🔊 동네 전체 음악 차단을 해제했습니다.'
+      );
+    });
+  }
+
+  function openMusicRoomModal() {
+    state.musicModalOpen = true;
+    openModal('<div id="musicModalBody"></div>');
+    musicPlayer.fetchCatalog(true);
+    renderMusicRoomModalContent(musicPlayer.getSnapshot());
+  }
+
+  function renderMusicRoomModalContent(snap) {
+    if (!state.musicModalOpen || !state.user) return;
+    const isSoloTab = state.musicModalTab === 'solo';
+    const townCur = snap.townState && snap.townState.current;
+    const townQueue = (snap.townState && snap.townState.queue) || [];
+    const isSelfDj = Boolean(townCur && townCur.requestedById === state.user.id);
+    const selfReserve = townQueue.find((q) => q.requestedById === state.user.id);
+
+    const headerHtml = `
+      <div class="modal-header">
+        <h3>🎵 마실 음악방</h3>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <button class="btn btn-ghost btn-sm" id="btnRefreshCatalog" type="button">↻ 목록 갱신</button>
+          <button class="modal-close" data-close-modal type="button">✕</button>
+        </div>
+      </div>
+      <div class="music-tabs">
+        <button class="music-tab ${isSoloTab ? 'active' : ''}" id="tabMusicSolo" type="button">🎧 혼자 순차듣기</button>
+        <button class="music-tab ${!isSoloTab ? 'active' : ''}" id="tabMusicTown" type="button">📢 동네 전체 방송</button>
+      </div>
+    `;
+
+    let bodyHtml = '';
+    if (snap.catalogLoading && snap.catalog.length === 0) {
+      bodyHtml = '<p style="text-align:center;color:var(--muted);font-size:13px;">masil-music 목록을 불러오는 중입니다...</p>';
+    } else if (snap.catalogError && snap.catalog.length === 0) {
+      bodyHtml = `<p style="color:#c93b2b;font-size:13px;">${escapeHtml(snap.catalogError)}</p>`;
+    } else if (snap.catalog.length === 0) {
+      bodyHtml = '<p style="color:var(--muted);font-size:13px;">등록된 곡이 없습니다. masil-music 저장소에 MP3를 올려주세요.</p>';
+    } else if (isSoloTab) {
+      const selectedCount = snap.soloSelectedIds.size;
+      const listHtml = snap.catalog.map((s) => {
+        const checked = snap.soloSelectedIds.has(s.id);
+        const isNow = snap.mode === 'solo' && snap.soloCurrent && snap.soloCurrent.id === s.id;
+        return `
+          <div class="list-card">
+            <label class="song-check-row">
+              <input type="checkbox" data-solo-check="${escapeHtml(s.id)}" ${checked ? 'checked' : ''}>
+              <span class="song-title-ellipsis">${isNow ? '▶ ' : ''}${escapeHtml(s.title)}</span>
+            </label>
+            <button class="btn btn-ghost btn-sm" data-solo-one="${escapeHtml(s.id)}" type="button">바로 듣기</button>
+          </div>
+        `;
+      }).join('');
+
+      bodyHtml = `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:8px;flex-wrap:wrap;">
+          <div style="display:flex;gap:4px;">
+            <button class="btn btn-ghost btn-sm" id="btnSoloAll" type="button">전체 선택</button>
+            <button class="btn btn-ghost btn-sm" id="btnSoloNone" type="button">해제</button>
+          </div>
+          <label style="display:flex;align-items:center;gap:5px;font-size:12px;font-weight:700;">
+            <input id="chkSoloLoop" type="checkbox" ${snap.soloLoop ? 'checked' : ''}> 반복 순차재생
+          </label>
+        </div>
+        <div class="list-stack" style="max-height:240px;overflow-y:auto;margin-bottom:10px;">${listHtml}</div>
+        <div style="display:flex;gap:6px;">
+          <button class="btn btn-primary" style="flex:1;" id="btnPlaySoloSelected" type="button">
+            🎧 선택 ${selectedCount}곡 순차듣기
+          </button>
+          ${snap.mode === 'solo' ? '<button class="btn btn-ghost" id="btnStopSolo" type="button">⏹️ 중지</button>' : ''}
+        </div>
+      `;
+    } else {
+      const queueHtml = townQueue.length > 0
+        ? townQueue.map((q, idx) => `
+          <div class="list-card">
+            <div class="list-card-meta">
+              <span class="list-card-title">${idx + 1}. ${escapeHtml(q.song.title)}</span>
+              <span class="list-card-sub">예약: ${escapeHtml(q.requestedByName)}</span>
+            </div>
+            ${q.requestedById === state.user.id ? '<button class="btn btn-ghost btn-sm" id="btnCancelMyReserve" type="button">예약 취소</button>' : ''}
+          </div>
+        `).join('')
+        : '<p style="margin:4px 0 8px;color:var(--muted);font-size:12px;">대기 중인 예약곡이 없습니다.</p>';
+
+      const songButtonsHtml = snap.catalog.map((s) => {
+        let actionBtn = '';
+        if (!townCur) {
+          actionBtn = `<button class="btn btn-primary btn-sm" data-town-play="${escapeHtml(s.id)}" type="button">📢 전체 틀기</button>`;
+        } else if (isSelfDj) {
+          actionBtn = '<span style="font-size:11px;color:var(--muted);font-weight:700;">내 곡 재생 중</span>';
+        } else if (selfReserve) {
+          actionBtn = '<span style="font-size:11px;color:var(--muted);font-weight:700;">예약 1곡 완료</span>';
+        } else {
+          actionBtn = `<button class="btn btn-accent btn-sm" data-town-reserve="${escapeHtml(s.id)}" type="button">📅 예약 (1곡)</button>`;
+        }
+        return `
+          <div class="list-card">
+            <span class="song-title-ellipsis" style="flex:1;">🎵 ${escapeHtml(s.title)}</span>
+            ${actionBtn}
+          </div>
+        `;
+      }).join('');
+
+      bodyHtml = `
+        <div class="toggle-row" style="margin-bottom:10px;">
+          <div>
+            <div style="font-size:13px;font-weight:700;">🔇 동네 전체 음악 차단</div>
+            <div style="font-size:11px;color:var(--muted);">켜면 다른 주민이 튼 동네 음악이 내게 들리지 않습니다</div>
+          </div>
+          <input id="chkBlockTownMusic" class="switch-input" type="checkbox" ${snap.blockTownMusic ? 'checked' : ''}>
+        </div>
+
+        <div class="list-card" style="background:#fff1f6;border-color:#f3bfd3;margin-bottom:10px;">
+          <div class="list-card-meta">
+            <span class="list-card-title">${townCur ? `📢 재생 중: ${escapeHtml(townCur.song.title)}` : '📢 현재 동네 음악 대기 중'}</span>
+            <span class="list-card-sub">${townCur ? `신청: ${escapeHtml(townCur.requestedByName)} · 한 번에 1곡씩 재생` : '원하는 곡을 동네 전체에 틀 수 있습니다'}</span>
+          </div>
+          ${isSelfDj ? '<button class="btn btn-ghost btn-sm" id="btnStopTownFromModal" type="button">종료</button>' : ''}
+        </div>
+
+        <div style="font-size:12px;font-weight:800;color:var(--muted);margin-bottom:4px;">📅 예약 대기열 (${townQueue.length}곡 · 1인 1곡 예약)</div>
+        <div class="list-stack" style="margin-bottom:10px;">${queueHtml}</div>
+
+        <div style="font-size:12px;font-weight:800;color:var(--muted);margin-bottom:4px;">🎶 수록곡 선택 (${snap.catalog.length}곡)</div>
+        <div class="list-stack" style="max-height:190px;overflow-y:auto;">${songButtonsHtml}</div>
+      `;
+    }
+
+    modalSheet.innerHTML = headerHtml + bodyHtml;
+    const closeBtn = modalSheet.querySelector('[data-close-modal]');
+    if (closeBtn) closeBtn.addEventListener('click', closeModal);
+
+    document.getElementById('btnRefreshCatalog').addEventListener('click', () => musicPlayer.fetchCatalog(true));
+    document.getElementById('tabMusicSolo').addEventListener('click', () => {
+      state.musicModalTab = 'solo';
+      renderMusicRoomModalContent(musicPlayer.getSnapshot());
+    });
+    document.getElementById('tabMusicTown').addEventListener('click', () => {
+      state.musicModalTab = 'town';
+      renderMusicRoomModalContent(musicPlayer.getSnapshot());
+    });
+
+    if (isSoloTab && snap.catalog.length > 0) {
+      modalSheet.querySelectorAll('[data-solo-check]').forEach((chk) => {
+        chk.addEventListener('change', () => musicPlayer.toggleSelectSong(chk.dataset.soloCheck));
+      });
+      modalSheet.querySelectorAll('[data-solo-one]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          musicPlayer.startSoloPlaylist([btn.dataset.soloOne]);
+        });
+      });
+      document.getElementById('btnSoloAll').addEventListener('click', () => musicPlayer.selectAllSongs(true));
+      document.getElementById('btnSoloNone').addEventListener('click', () => musicPlayer.selectAllSongs(false));
+      document.getElementById('chkSoloLoop').addEventListener('change', (e) => musicPlayer.setSoloLoop(e.target.checked));
+      document.getElementById('btnPlaySoloSelected').addEventListener('click', () => {
+        if (!musicPlayer.startSoloPlaylist()) {
+          showToast('혼자 들을 노래를 1곡 이상 선택해 주세요.');
+        }
+      });
+      const stopSoloBtn = document.getElementById('btnStopSolo');
+      if (stopSoloBtn) stopSoloBtn.addEventListener('click', () => musicPlayer.stopSolo());
+    } else if (!isSoloTab && snap.catalog.length > 0) {
+      const chkBlock = document.getElementById('chkBlockTownMusic');
+      if (chkBlock) {
+        chkBlock.addEventListener('change', (e) => musicPlayer.setTownBlocked(e.target.checked));
+      }
+      const stopTownBtn = document.getElementById('btnStopTownFromModal');
+      if (stopTownBtn) {
+        stopTownBtn.addEventListener('click', () => state.socket && state.socket.emit('music:stop_town'));
+      }
+      const cancelBtn = document.getElementById('btnCancelMyReserve');
+      if (cancelBtn) {
+        cancelBtn.addEventListener('click', () => state.socket && state.socket.emit('music:cancel_reserve'));
+      }
+      modalSheet.querySelectorAll('[data-town-play]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const song = snap.catalog.find((s) => s.id === btn.dataset.townPlay);
+          if (song && state.socket) state.socket.emit('music:play_town', { song });
+        });
+      });
+      modalSheet.querySelectorAll('[data-town-reserve]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const song = snap.catalog.find((s) => s.id === btn.dataset.townReserve);
+          if (song && state.socket) state.socket.emit('music:reserve_town', { song });
+        });
+      });
+    }
+  }
+
   function openNeighborsModal() {
     const itemsHtml = state.onlineUsers.map((u) => {
       const isMe = u.id === state.user.id;
@@ -931,7 +1249,9 @@
         ? '🌳 주택가 도시'
         : (u.roomId === 'driving_school'
           ? '🚗 마실 운전교습소'
-          : (u.roomId === 'arcade' ? '🕹️ 마실 오락실' : `🏡 ${u.roomId.slice('house:'.length)}의 집`));
+          : (u.roomId === 'arcade'
+            ? '🕹️ 마실 오락실'
+            : (u.roomId === 'music_room' ? '🎵 마실 음악방' : `🏡 ${u.roomId.slice('house:'.length)}의 집`)));
       return `
         <div class="list-card">
           <div class="list-card-meta">
@@ -1260,6 +1580,8 @@
               best = { type: 'driving_practice', objectId: obj.id, label: '🚗 운전연습 시작하기' };
             } else if (obj.type === 'arcade_machine') {
               best = { type: 'arcade_game', objectId: obj.id, label: `🕹️ ${obj.label} 실행` };
+            } else if (obj.type === 'jukebox') {
+              best = { type: 'music_jukebox', objectId: obj.id, label: '🎵 음악방 주크박스 열기' };
             } else {
               best = {
                 type: 'sit',
@@ -1364,6 +1686,7 @@
         state.pendingEnterBuildingId = null;
         state.pendingDrivingPractice = false;
         state.pendingArcadeMachine = null;
+        state.pendingMusicModal = false;
         moving = true;
       } else if (state.moveTarget) {
         const dx = state.moveTarget.x - self.x;
@@ -1393,6 +1716,9 @@
             const machineId = state.pendingArcadeMachine;
             state.pendingArcadeMachine = null;
             openArcadeMachineById(machineId);
+          } else if (state.pendingMusicModal && state.roomId === 'music_room') {
+            state.pendingMusicModal = false;
+            openMusicRoomModal();
           }
         }
       }

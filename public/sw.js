@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'masil-v5';
+const CACHE_NAME = 'masil-v6';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -10,6 +10,7 @@ const CORE_ASSETS = [
   './js/worldData.js',
   './js/joystick.js',
   './js/renderer.js',
+  './js/musicPlayer.js',
   './js/mqttMini.js',
   './js/standaloneTransport.js',
   './js/app.js'
@@ -31,12 +32,17 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 
-// 네트워크 우선 전략 (캐시 꼬임 최소화)
+// 네트워크 우선 전략 + 오디오 파일/외부 음원 저장소는 캐싱 제외 (기기 저장용량 보호)
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  if (url.pathname.includes('/api/') || url.pathname.includes('/socket.io/')) {
+  if (
+    url.pathname.includes('/api/') ||
+    url.pathname.includes('/socket.io/') ||
+    url.pathname.includes('/masil-music/') ||
+    /\.(mp3|m4a|ogg|wav|aac|flac)$/i.test(url.pathname)
+  ) {
     return;
   }
 

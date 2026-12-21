@@ -7,7 +7,7 @@
 
 const TOWN_CONFIG = {
   width: 1800,
-  height: 1300,
+  height: 1400,
   spawnX: 900,
   spawnY: 710,
   // 중앙 공원 광장
@@ -15,24 +15,25 @@ const TOWN_CONFIG = {
     x: 585,
     y: 460,
     width: 610,
-    height: 380,
-    fountain: { x: 900, y: 645, radius: 52 }
+    height: 400,
+    fountain: { x: 900, y: 650, radius: 52 }
   },
-  // 마을 공용 건물 (카페, 운전교습소, 오락실, 동네 편의점)
+  // 마을 공용 건물 (카페, 운전교습소, 오락실, 음악방, 동네 편의점)
   buildings: [
-    { id: 'cafe_masil', type: 'cafe', label: '마실 카페', x: 90, y: 510, width: 180, height: 150 },
+    { id: 'cafe_masil', type: 'cafe', label: '마실 카페', x: 90, y: 470, width: 180, height: 150 },
     { id: 'driving_school', type: 'driving_school', label: '마실 운전교습소', x: 380, y: 470, width: 185, height: 155, doorX: 472, doorY: 652 },
-    { id: 'arcade', type: 'arcade', label: '마실 오락실', x: 1215, y: 470, width: 175, height: 155, doorX: 1302, doorY: 652 },
-    { id: 'mart_masil', type: 'mart', label: '동네 편의점', x: 1500, y: 510, width: 180, height: 150 }
+    { id: 'arcade', type: 'arcade', label: '마실 오락실', x: 1215, y: 460, width: 175, height: 145, doorX: 1302, doorY: 632 },
+    { id: 'music_room', type: 'music_room', label: '마실 음악방', x: 1215, y: 710, width: 175, height: 145, doorX: 1302, doorY: 882 },
+    { id: 'mart_masil', type: 'mart', label: '동네 편의점', x: 1500, y: 470, width: 180, height: 150 }
   ],
   // 공용 상호작용 오브젝트
   objects: [
     { id: 'board_town', type: 'board', label: '마을 게시판', x: 900, y: 510, interactRadius: 76 },
-    { id: 'bench_1', type: 'bench', label: '공원 서쪽 벤치', x: 745, y: 645, interactRadius: 60 },
-    { id: 'bench_2', type: 'bench', label: '공원 동쪽 벤치', x: 1055, y: 645, interactRadius: 60 },
-    { id: 'bench_3', type: 'bench', label: '공원 남쪽 벤치', x: 900, y: 785, interactRadius: 60 },
-    { id: 'cafe_table', type: 'bench', label: '카페 야외석', x: 180, y: 695, interactRadius: 62 },
-    { id: 'mart_bench', type: 'bench', label: '편의점 쉼터', x: 1590, y: 695, interactRadius: 62 }
+    { id: 'bench_1', type: 'bench', label: '공원 서쪽 벤치', x: 745, y: 650, interactRadius: 60 },
+    { id: 'bench_2', type: 'bench', label: '공원 동쪽 벤치', x: 1055, y: 650, interactRadius: 60 },
+    { id: 'bench_3', type: 'bench', label: '공원 남쪽 벤치', x: 900, y: 795, interactRadius: 60 },
+    { id: 'cafe_table', type: 'bench', label: '카페 야외석', x: 180, y: 655, interactRadius: 62 },
+    { id: 'mart_bench', type: 'bench', label: '편의점 쉼터', x: 1590, y: 655, interactRadius: 62 }
   ]
 };
 
@@ -44,12 +45,12 @@ const BASE_HOUSE_LOTS = [
   { lotIndex: 3, address: '마실길 104호', x: 930, y: 90, width: 190, height: 160, doorX: 1025, doorY: 278, roofDefault: '#d99b43' },
   { lotIndex: 4, address: '마실길 105호', x: 1210, y: 90, width: 190, height: 160, doorX: 1305, doorY: 278, roofDefault: '#9c78b8' },
   { lotIndex: 5, address: '마실길 106호', x: 1490, y: 90, width: 190, height: 160, doorX: 1585, doorY: 278, roofDefault: '#d97288' },
-  { lotIndex: 6, address: '마실길 201호', x: 90, y: 1040, width: 190, height: 160, doorX: 185, doorY: 1012, roofDefault: '#4fa3a5' },
-  { lotIndex: 7, address: '마실길 202호', x: 370, y: 1040, width: 190, height: 160, doorX: 465, doorY: 1012, roofDefault: '#c4835a' },
-  { lotIndex: 8, address: '마실길 203호', x: 650, y: 1040, width: 190, height: 160, doorX: 745, doorY: 1012, roofDefault: '#e08b53' },
-  { lotIndex: 9, address: '마실길 204호', x: 930, y: 1040, width: 190, height: 160, doorX: 1025, doorY: 1012, roofDefault: '#5b9fb9' },
-  { lotIndex: 10, address: '마실길 205호', x: 1210, y: 1040, width: 190, height: 160, doorX: 1305, doorY: 1012, roofDefault: '#7aa368' },
-  { lotIndex: 11, address: '마실길 206호', x: 1490, y: 1040, width: 190, height: 160, doorX: 1585, doorY: 1012, roofDefault: '#b8789c' }
+  { lotIndex: 6, address: '마실길 201호', x: 90, y: 1140, width: 190, height: 160, doorX: 185, doorY: 1112, roofDefault: '#4fa3a5' },
+  { lotIndex: 7, address: '마실길 202호', x: 370, y: 1140, width: 190, height: 160, doorX: 465, doorY: 1112, roofDefault: '#c4835a' },
+  { lotIndex: 8, address: '마실길 203호', x: 650, y: 1140, width: 190, height: 160, doorX: 745, doorY: 1112, roofDefault: '#e08b53' },
+  { lotIndex: 9, address: '마실길 204호', x: 930, y: 1140, width: 190, height: 160, doorX: 1025, doorY: 1112, roofDefault: '#5b9fb9' },
+  { lotIndex: 10, address: '마실길 205호', x: 1210, y: 1140, width: 190, height: 160, doorX: 1305, doorY: 1112, roofDefault: '#7aa368' },
+  { lotIndex: 11, address: '마실길 206호', x: 1490, y: 1140, width: 190, height: 160, doorX: 1585, doorY: 1112, roofDefault: '#b8789c' }
 ];
 
 const HOUSE_INTERIOR = {
@@ -114,9 +115,31 @@ const ARCADE_INTERIOR = {
   ]
 };
 
+const MUSIC_REPO_CONFIG = {
+  owner: 'kiuza1004',
+  repo: 'masil-music',
+  pagesBase: 'https://kiuza1004.github.io/masil-music/',
+  catalogUrl: 'https://kiuza1004.github.io/masil-music/songs.json'
+};
+
+const MUSIC_ROOM_INTERIOR = {
+  width: 760,
+  height: 560,
+  walkBounds: { minX: 64, maxX: 696, minY: 108, maxY: 504 },
+  spawnX: 380,
+  spawnY: 410,
+  exitDoor: { x: 380, y: 512, radius: 68 },
+  objects: [
+    { id: 'jukebox_main', type: 'jukebox', label: '마실 주크박스 (음악 듣기)', x: 380, y: 235, interactRadius: 96 },
+    { id: 'music_chair_l', type: 'chair', label: '감상 소파 (좌)', x: 205, y: 295, interactRadius: 60 },
+    { id: 'music_chair_r', type: 'chair', label: '감상 소파 (우)', x: 555, y: 295, interactRadius: 60 }
+  ]
+};
+
 const PUBLIC_INTERIORS = {
   driving_school: DRIVING_SCHOOL_INTERIOR,
-  arcade: ARCADE_INTERIOR
+  arcade: ARCADE_INTERIOR,
+  music_room: MUSIC_ROOM_INTERIOR
 };
 
 const ROOF_PALETTE = [
@@ -189,6 +212,8 @@ module.exports = {
   DRIVING_SCHOOL_INTERIOR,
   DRIVING_SCHOOL_URL,
   ARCADE_INTERIOR,
+  MUSIC_ROOM_INTERIOR,
+  MUSIC_REPO_CONFIG,
   PUBLIC_INTERIORS,
   ROOF_PALETTE,
   WALLPAPER_PALETTE,
