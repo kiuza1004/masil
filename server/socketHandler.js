@@ -1,6 +1,6 @@
 'use strict';
 
-const { TOWN_CONFIG, HOUSE_INTERIOR, DRIVING_SCHOOL_INTERIOR, clampPosition, distance } = require('./world');
+const { TOWN_CONFIG, HOUSE_INTERIOR, PUBLIC_INTERIORS, clampPosition, distance } = require('./world');
 
 const ALLOWED_EMOTES = new Set(['wave', 'heart', 'laugh', 'clap', 'coffee', 'wow']);
 const RPS_CHOICES = new Set(['rock', 'paper', 'scissors']);
@@ -226,17 +226,15 @@ function attachSocketHandlers(io, store) {
       });
     });
 
-    // 집 밖 또는 교습소 밖(단독 주택가 마을)으로 나가기
+    // 집 밖 또는 공용 건물(운전교습소/오락실) 밖(단독 주택가 마을)으로 나가기
     socket.on('room:exit_house', () => {
       let spawnX = TOWN_CONFIG.spawnX;
       let spawnY = TOWN_CONFIG.spawnY;
 
-      if (player.roomId === 'driving_school') {
-        const ds = TOWN_CONFIG.buildings.find((b) => b.id === 'driving_school');
-        if (ds) {
-          spawnX = ds.doorX;
-          spawnY = ds.doorY;
-        }
+      const publicBuilding = TOWN_CONFIG.buildings.find((b) => b.id === player.roomId && Number.isFinite(b.doorX));
+      if (publicBuilding) {
+        spawnX = publicBuilding.doorX;
+        spawnY = publicBuilding.doorY;
       } else if (player.roomId && player.roomId.startsWith('house:')) {
         const ownerId = player.roomId.slice('house:'.length);
         const owner = store.getUserById(ownerId);
@@ -248,18 +246,12 @@ function attachSocketHandlers(io, store) {
       switchRoom(socket, player, 'town', spawnX, spawnY);
     });
 
-    // 공용 건물(운전교습소 등) 입장
+    // 공용 건물(운전교습소, 오락실 등) 입장
     socket.on('room:enter_building', (payload) => {
       const buildingId = payload && payload.buildingId;
-      if (buildingId === 'driving_school') {
-        switchRoom(
-          socket,
-          player,
-          'driving_school',
-          DRIVING_SCHOOL_INTERIOR.spawnX,
-          DRIVING_SCHOOL_INTERIOR.spawnY
-        );
-      }
+      const interior = PUBLIC_INTERIORS[buildingId];
+      if (!interior) return;
+      switchRoom(socket, player, buildingId, interior.spawnX, interior.spawnY);
     });
 
     // 운전교습소 운전연습 시작 알림
@@ -274,6 +266,23 @@ function attachSocketHandlers(io, store) {
         id: `drv-${Date.now()}-${player.id}`,
         kind: 'system',
         message: `🚗 ${player.nickname}님이 운전연습 시뮬레이터에 탑승했습니다!`,
+        timestamp: Date.now()
+      });
+    });
+
+    // 오락실 게임기 실행 알림
+    socket.on('arcade:play_start', (payload) => {
+      if (player.roomId !== 'arcade') return;
+      const label = String((payload && payload.label) || '게임기').slice(0, 24);
+      io.to('arcade').emit('player:emoted', {
+        id: player.id,
+        emote: 'wow',
+        timestamp: Date.now()
+      });
+      io.to('arcade').emit('chat:message', {
+        id: `arc-${Date.now()}-${player.id}`,
+        kind: 'system',
+        message: `🕹️ ${player.nickname}님이 [${label}] 게임기를 시작했습니다!`,
         timestamp: Date.now()
       });
     });

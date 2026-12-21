@@ -14,14 +14,15 @@ const TOWN_CONFIG = {
   park: {
     x: 585,
     y: 460,
-    width: 630,
+    width: 610,
     height: 380,
     fountain: { x: 900, y: 645, radius: 52 }
   },
-  // 마을 공용 건물 (카페, 운전교습소, 동네 편의점)
+  // 마을 공용 건물 (카페, 운전교습소, 오락실, 동네 편의점)
   buildings: [
     { id: 'cafe_masil', type: 'cafe', label: '마실 카페', x: 90, y: 510, width: 180, height: 150 },
     { id: 'driving_school', type: 'driving_school', label: '마실 운전교습소', x: 380, y: 470, width: 185, height: 155, doorX: 472, doorY: 652 },
+    { id: 'arcade', type: 'arcade', label: '마실 오락실', x: 1215, y: 470, width: 175, height: 155, doorX: 1302, doorY: 652 },
     { id: 'mart_masil', type: 'mart', label: '동네 편의점', x: 1500, y: 510, width: 180, height: 150 }
   ],
   // 공용 상호작용 오브젝트
@@ -81,6 +82,43 @@ const DRIVING_SCHOOL_INTERIOR = {
   ]
 };
 
+const ARCADE_INTERIOR = {
+  width: 760,
+  height: 560,
+  walkBounds: { minX: 64, maxX: 696, minY: 108, maxY: 504 },
+  spawnX: 380,
+  spawnY: 410,
+  exitDoor: { x: 380, y: 512, radius: 68 },
+  objects: [
+    {
+      id: 'arcade_defense',
+      type: 'arcade_machine',
+      label: '디펜스게임',
+      url: 'https://kiuza1004.github.io/defenders4/',
+      accent: '#4ea8de',
+      x: 230,
+      y: 250,
+      interactRadius: 88
+    },
+    {
+      id: 'arcade_fighter',
+      type: 'arcade_machine',
+      label: '모션 격투기게임',
+      url: 'https://kiuza1004.github.io/motion_fighter3/',
+      accent: '#ff6b6b',
+      x: 530,
+      y: 250,
+      interactRadius: 88
+    },
+    { id: 'arcade_sofa', type: 'chair', label: '오락실 대기 의자', x: 380, y: 205, interactRadius: 58 }
+  ]
+};
+
+const PUBLIC_INTERIORS = {
+  driving_school: DRIVING_SCHOOL_INTERIOR,
+  arcade: ARCADE_INTERIOR
+};
+
 const ROOF_PALETTE = [
   '#e06d53', '#5b8fb9', '#6ba368', '#d99b43',
   '#9c78b8', '#d97288', '#4fa3a5', '#c4835a'
@@ -119,9 +157,10 @@ function getLotByIndex(lotIndex) {
 function clampPosition(roomId, x, y) {
   const numX = Number(x);
   const numY = Number(y);
+  const publicRoom = PUBLIC_INTERIORS[roomId];
   if (!Number.isFinite(numX) || !Number.isFinite(numY)) {
     if (roomId === 'town') return { x: TOWN_CONFIG.spawnX, y: TOWN_CONFIG.spawnY };
-    if (roomId === 'driving_school') return { x: DRIVING_SCHOOL_INTERIOR.spawnX, y: DRIVING_SCHOOL_INTERIOR.spawnY };
+    if (publicRoom) return { x: publicRoom.spawnX, y: publicRoom.spawnY };
     return { x: HOUSE_INTERIOR.spawnX, y: HOUSE_INTERIOR.spawnY };
   }
 
@@ -132,7 +171,7 @@ function clampPosition(roomId, x, y) {
     };
   }
 
-  const b = roomId === 'driving_school' ? DRIVING_SCHOOL_INTERIOR.walkBounds : HOUSE_INTERIOR.walkBounds;
+  const b = publicRoom ? publicRoom.walkBounds : HOUSE_INTERIOR.walkBounds;
   return {
     x: Math.max(b.minX, Math.min(b.maxX, Math.round(numX))),
     y: Math.max(b.minY, Math.min(b.maxY, Math.round(numY)))
@@ -149,6 +188,8 @@ module.exports = {
   HOUSE_INTERIOR,
   DRIVING_SCHOOL_INTERIOR,
   DRIVING_SCHOOL_URL,
+  ARCADE_INTERIOR,
+  PUBLIC_INTERIORS,
   ROOF_PALETTE,
   WALLPAPER_PALETTE,
   getLotByIndex,

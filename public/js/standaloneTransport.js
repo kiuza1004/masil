@@ -10,7 +10,7 @@ window.MasilStandalone = (function () {
   const {
     TOWN_CONFIG,
     HOUSE_INTERIOR,
-    DRIVING_SCHOOL_INTERIOR,
+    PUBLIC_INTERIORS,
     ROOF_PALETTE,
     WALLPAPER_MAP,
     getLotByIndex
@@ -338,12 +338,13 @@ window.MasilStandalone = (function () {
     }
 
     function enterRoom(nextRoomId, spawnX, spawnY) {
+      const publicRoom = PUBLIC_INTERIORS[nextRoomId];
       const defaultX = nextRoomId === 'town'
         ? TOWN_CONFIG.spawnX
-        : (nextRoomId === 'driving_school' ? DRIVING_SCHOOL_INTERIOR.spawnX : HOUSE_INTERIOR.spawnX);
+        : (publicRoom ? publicRoom.spawnX : HOUSE_INTERIOR.spawnX);
       const defaultY = nextRoomId === 'town'
         ? TOWN_CONFIG.spawnY
-        : (nextRoomId === 'driving_school' ? DRIVING_SCHOOL_INTERIOR.spawnY : HOUSE_INTERIOR.spawnY);
+        : (publicRoom ? publicRoom.spawnY : HOUSE_INTERIOR.spawnY);
       const sx = Number.isFinite(Number(spawnX)) ? Number(spawnX) : defaultX;
       const sy = Number.isFinite(Number(spawnY)) ? Number(spawnY) : defaultY;
 
@@ -410,7 +411,9 @@ window.MasilStandalone = (function () {
           fire('world:houses', getMergedHouses());
           const locLabel = pData.roomId === 'town'
             ? '주택가 도시'
-            : (pData.roomId === 'driving_school' ? '마실 운전교습소' : '개인 주택');
+            : (pData.roomId === 'driving_school'
+              ? '마실 운전교습소'
+              : (pData.roomId === 'arcade' ? '마실 오락실' : '개인 주택'));
           fire('chat:message', {
             id: `sys-join-${now}-${pData.id}`,
             kind: 'system',
@@ -646,12 +649,10 @@ window.MasilStandalone = (function () {
         } else if (ev === 'room:exit_house') {
           let sx = TOWN_CONFIG.spawnX;
           let sy = TOWN_CONFIG.spawnY;
-          if (selfState.roomId === 'driving_school') {
-            const ds = TOWN_CONFIG.buildings.find((b) => b.id === 'driving_school');
-            if (ds) {
-              sx = ds.doorX;
-              sy = ds.doorY;
-            }
+          const publicBuilding = TOWN_CONFIG.buildings.find((b) => b.id === selfState.roomId && Number.isFinite(b.doorX));
+          if (publicBuilding) {
+            sx = publicBuilding.doorX;
+            sy = publicBuilding.doorY;
           } else if (selfState.roomId.startsWith('house:')) {
             const ownerId = selfState.roomId.slice('house:'.length);
             const ownerHouse = getMergedHouses().find((h) => h.ownerId === ownerId);
@@ -662,8 +663,10 @@ window.MasilStandalone = (function () {
           }
           enterRoom('town', sx, sy);
         } else if (ev === 'room:enter_building') {
-          if (payload && payload.buildingId === 'driving_school') {
-            enterRoom('driving_school', DRIVING_SCHOOL_INTERIOR.spawnX, DRIVING_SCHOOL_INTERIOR.spawnY);
+          const buildingId = payload && payload.buildingId;
+          const interior = PUBLIC_INTERIORS[buildingId];
+          if (interior) {
+            enterRoom(buildingId, interior.spawnX, interior.spawnY);
           }
         } else if (ev === 'driving:practice_start') {
           if (selfState.roomId !== 'driving_school') return;
@@ -675,6 +678,23 @@ window.MasilStandalone = (function () {
             senderId: selfState.id,
             senderName: selfState.nickname,
             message: '🚗 운전연습 시뮬레이터에 탑승했습니다!',
+            timestamp: Date.now()
+          };
+          fire('player:emoted', emo);
+          fire('chat:message', msg);
+          post('emote', emo);
+          post('chat', msg);
+        } else if (ev === 'arcade:play_start') {
+          if (selfState.roomId !== 'arcade') return;
+          const label = String((payload && payload.label) || '게임기').slice(0, 24);
+          const emo = { id: selfState.id, emote: 'wow', roomId: 'arcade', timestamp: Date.now() };
+          const msg = {
+            id: `arc-${Date.now()}-${selfState.id}`,
+            kind: 'room',
+            roomId: 'arcade',
+            senderId: selfState.id,
+            senderName: selfState.nickname,
+            message: `🕹️ [${label}] 게임기 플레이를 시작했습니다!`,
             timestamp: Date.now()
           };
           fire('player:emoted', emo);

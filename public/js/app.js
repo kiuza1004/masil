@@ -6,6 +6,8 @@
     HOUSE_INTERIOR,
     DRIVING_SCHOOL_INTERIOR,
     DRIVING_SCHOOL_URL,
+    ARCADE_INTERIOR,
+    PUBLIC_INTERIORS,
     WALLPAPER_MAP,
     ROOF_PALETTE,
     HAIR_COLORS,
@@ -44,6 +46,8 @@
   const btnExitHouse = document.getElementById('btnExitHouse');
   const btnGoHome = document.getElementById('btnGoHome');
   const btnDrivingPractice = document.getElementById('btnDrivingPractice');
+  const btnArcadeDefense = document.getElementById('btnArcadeDefense');
+  const btnArcadeFighter = document.getElementById('btnArcadeFighter');
   const btnHouseSettings = document.getElementById('btnHouseSettings');
   const btnContextAction = document.getElementById('btnContextAction');
   const toastStack = document.getElementById('toastStack');
@@ -83,6 +87,7 @@
     pendingEnterHouseId: null,
     pendingEnterBuildingId: null,
     pendingDrivingPractice: false,
+    pendingArcadeMachine: null,
     canvasDragging: false,
     selectedPlayerId: null,
     activeAction: null,
@@ -319,16 +324,18 @@
       state.pendingEnterHouseId = null;
       state.pendingEnterBuildingId = null;
       state.pendingDrivingPractice = false;
+      state.pendingArcadeMachine = null;
       state.selectedPlayerId = null;
       state.players.clear();
 
       (data.players || []).forEach((p) => {
+        const publicRoom = PUBLIC_INTERIORS[data.roomId];
         const defaultX = data.roomId === 'town'
           ? TOWN_CONFIG.spawnX
-          : (data.roomId === 'driving_school' ? DRIVING_SCHOOL_INTERIOR.spawnX : HOUSE_INTERIOR.spawnX);
+          : (publicRoom ? publicRoom.spawnX : HOUSE_INTERIOR.spawnX);
         const defaultY = data.roomId === 'town'
           ? TOWN_CONFIG.spawnY
-          : (data.roomId === 'driving_school' ? DRIVING_SCHOOL_INTERIOR.spawnY : HOUSE_INTERIOR.spawnY);
+          : (publicRoom ? publicRoom.spawnY : HOUSE_INTERIOR.spawnY);
         const safeX = Number.isFinite(Number(p.x)) ? Number(p.x) : defaultX;
         const safeY = Number.isFinite(Number(p.y)) ? Number(p.y) : defaultY;
         state.players.set(p.id, {
@@ -353,6 +360,8 @@
         where = '단독 주택가 도시에 나왔습니다! 조이스틱 또는 화면 터치로 이동하세요.';
       } else if (data.roomId === 'driving_school') {
         where = '🚗 마실 운전교습소에 입장했습니다! 시뮬레이터를 탭하거나 상단 [운전연습 시작]을 누르세요.';
+      } else if (data.roomId === 'arcade') {
+        where = '🕹️ 마실 오락실에 입장했습니다! [디펜스게임] 또는 [모션 격투기게임] 게임기를 선택하세요.';
       } else {
         where = `${(data.houseMeta && data.houseMeta.title) || '내 집'}에 입장했습니다. 아래 문으로 나가면 도시로 이동해요.`;
       }
@@ -535,11 +544,14 @@
     if (!state.user || !state.roomId) return;
     const isTown = state.roomId === 'town';
     const isDrivingSchool = state.roomId === 'driving_school';
+    const isArcade = state.roomId === 'arcade';
     const isMyHouse = state.roomId === `house:${state.user.id}`;
 
     btnExitHouse.classList.toggle('hidden', isTown);
     btnGoHome.classList.toggle('hidden', isMyHouse);
     btnDrivingPractice.classList.toggle('hidden', !isDrivingSchool);
+    if (btnArcadeDefense) btnArcadeDefense.classList.toggle('hidden', !isArcade);
+    if (btnArcadeFighter) btnArcadeFighter.classList.toggle('hidden', !isArcade);
     btnHouseSettings.classList.toggle('hidden', !isMyHouse);
 
     const netTag = state.mode === 'server'
@@ -549,10 +561,13 @@
 
     if (isTown) {
       locationTitle.textContent = '🌳 마실 단독 주택가 도시';
-      locationSub.textContent = `${netTag} · 운전교습소·공원·이웃집 교류`;
+      locationSub.textContent = `${netTag} · 오락실·운전교습소·공원 교류`;
     } else if (isDrivingSchool) {
       locationTitle.textContent = '🚗 마실 운전교습소';
       locationSub.textContent = `${netTag} · Motion Driver 1 운전연습장`;
+    } else if (isArcade) {
+      locationTitle.textContent = '🕹️ 마실 오락실';
+      locationSub.textContent = `${netTag} · 디펜스게임 · 모션 격투기게임`;
     } else {
       const meta = state.houseMeta || {};
       const lockBadge = meta.isOpen ? '🔓 열림' : '🔒 잠김';
@@ -578,7 +593,9 @@
       el.className = 'chat-item-global';
       const roomTag = msg.roomId === 'town'
         ? '도시'
-        : (msg.roomId === 'driving_school' ? '교습소' : '집');
+        : (msg.roomId === 'driving_school'
+          ? '교습소'
+          : (msg.roomId === 'arcade' ? '오락실' : '집'));
       el.textContent = `[전체·${roomTag}] ${msg.senderName}: ${msg.message}`;
     } else {
       el.textContent = `${msg.senderName}: ${msg.message}`;
@@ -630,6 +647,12 @@
   if (btnDrivingPractice) {
     btnDrivingPractice.addEventListener('click', openDrivingPracticeModal);
   }
+  if (btnArcadeDefense) {
+    btnArcadeDefense.addEventListener('click', () => openArcadeMachineById('arcade_defense'));
+  }
+  if (btnArcadeFighter) {
+    btnArcadeFighter.addEventListener('click', () => openArcadeMachineById('arcade_fighter'));
+  }
 
   btnLogout.addEventListener('click', logout);
 
@@ -657,6 +680,8 @@
       state.socket.emit('room:enter_building', { buildingId: act.buildingId });
     } else if (act.type === 'driving_practice') {
       openDrivingPracticeModal();
+    } else if (act.type === 'arcade_game') {
+      openArcadeMachineById(act.objectId);
     } else if (act.type === 'board') {
       state.socket.emit('guestbook:get', { scope: 'town' });
     } else if (act.type === 'guestbook') {
@@ -698,20 +723,21 @@
         state.pendingEnterHouseId = null;
         state.pendingEnterBuildingId = null;
         state.pendingDrivingPractice = false;
+        state.pendingArcadeMachine = null;
         openPlayerInteractionModal(p);
         return;
       }
     }
 
-    // 2. 실내(집/운전교습소)에서 현관문을 탭하면 문으로 걸어가서 자동 퇴장
-    if (state.roomId.startsWith('house:') || state.roomId === 'driving_school') {
-      const door = state.roomId === 'driving_school'
-        ? DRIVING_SCHOOL_INTERIOR.exitDoor
-        : HOUSE_INTERIOR.exitDoor;
+    // 2. 실내(집/운전교습소/오락실)에서 현관문을 탭하면 문으로 걸어가서 자동 퇴장
+    if (state.roomId.startsWith('house:') || PUBLIC_INTERIORS[state.roomId]) {
+      const interior = PUBLIC_INTERIORS[state.roomId] || HOUSE_INTERIOR;
+      const door = interior.exitDoor;
       if (Math.hypot(worldPos.x - door.x, worldPos.y - door.y) <= 72) {
         state.selectedPlayerId = null;
         state.pendingExitHouse = true;
         state.pendingDrivingPractice = false;
+        state.pendingArcadeMachine = null;
         state.moveTarget = { x: door.x, y: door.y - 12 };
         return;
       }
@@ -724,6 +750,7 @@
           state.selectedPlayerId = null;
           state.pendingExitHouse = false;
           state.pendingDrivingPractice = true;
+          state.pendingArcadeMachine = null;
           state.moveTarget = { x: obj.x, y: obj.y + 42 };
           showToast(`${obj.label}로 이동해 운전연습을 시작합니다.`, 1800);
           return;
@@ -731,20 +758,37 @@
       }
     }
 
-    // 3. 마을에서 운전교습소 또는 주택 대문/건물을 탭한 경우 입구 앞으로 이동
+    // 2-2. 오락실 안에서 게임기(디펜스게임 / 모션 격투기게임)를 탭하면 이동 후 자동 실행
+    if (state.roomId === 'arcade') {
+      for (const obj of ARCADE_INTERIOR.objects) {
+        if (obj.type === 'arcade_machine' && Math.hypot(worldPos.x - obj.x, worldPos.y - obj.y) <= 88) {
+          state.selectedPlayerId = null;
+          state.pendingExitHouse = false;
+          state.pendingDrivingPractice = false;
+          state.pendingArcadeMachine = obj.id;
+          state.moveTarget = { x: obj.x, y: obj.y + 48 };
+          showToast(`🕹️ [${obj.label}] 게임기로 이동합니다.`, 1800);
+          return;
+        }
+      }
+    }
+
+    // 3. 마을에서 공용 건물(운전교습소/오락실) 또는 주택 대문/건물을 탭한 경우 입구 앞으로 이동
     if (state.roomId === 'town') {
-      const ds = TOWN_CONFIG.buildings.find((b) => b.id === 'driving_school');
-      if (
-        ds &&
-        worldPos.x >= ds.x - 14 && worldPos.x <= ds.x + ds.width + 14 &&
-        worldPos.y >= ds.y - 10 && worldPos.y <= ds.y + ds.height + 160
-      ) {
-        state.pendingExitHouse = false;
-        state.pendingEnterHouseId = null;
-        state.pendingEnterBuildingId = 'driving_school';
-        state.moveTarget = { x: ds.doorX, y: ds.doorY };
-        showToast('🚗 마실 운전교습소 입구로 이동합니다.', 1800);
-        return;
+      for (const b of TOWN_CONFIG.buildings) {
+        if (!PUBLIC_INTERIORS[b.id]) continue;
+        const padBottom = b.type === 'driving_school' ? 160 : 64;
+        if (
+          worldPos.x >= b.x - 14 && worldPos.x <= b.x + b.width + 14 &&
+          worldPos.y >= b.y - 10 && worldPos.y <= b.y + b.height + padBottom
+        ) {
+          state.pendingExitHouse = false;
+          state.pendingEnterHouseId = null;
+          state.pendingEnterBuildingId = b.id;
+          state.moveTarget = { x: b.doorX, y: b.doorY };
+          showToast(`${b.label} 입구로 이동합니다.`, 1800);
+          return;
+        }
       }
 
       for (const h of state.houses) {
@@ -769,6 +813,7 @@
     state.pendingEnterHouseId = null;
     state.pendingEnterBuildingId = null;
     state.pendingDrivingPractice = false;
+    state.pendingArcadeMachine = null;
     state.canvasDragging = true;
     state.moveTarget = clampLocal(worldPos.x, worldPos.y);
   });
@@ -825,6 +870,28 @@
     });
   }
 
+  function openExternalAppModal(title, url, hintText) {
+    openModal(`
+      <div class="modal-header">
+        <h3>${escapeHtml(title)}</h3>
+        <div class="driving-modal-actions">
+          <a class="driving-modal-link" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">↗ 새 창 열기</a>
+          <button class="modal-close" data-close-modal type="button">✕</button>
+        </div>
+      </div>
+      <iframe
+        class="driving-app-frame"
+        src="${escapeHtml(url)}"
+        title="${escapeHtml(title)}"
+        allow="camera; microphone; accelerometer; gyroscope; autoplay; fullscreen"
+        allowfullscreen
+      ></iframe>
+      <p style="margin:8px 0 0;font-size:11px;color:var(--muted);text-align:center;">
+        ${escapeHtml(hintText)}
+      </p>
+    `, { wide: true });
+  }
+
   function openDrivingPracticeModal() {
     if (state.roomId !== 'driving_school') {
       showToast('운전교습소 안에서만 운전연습을 실행할 수 있습니다.');
@@ -833,25 +900,28 @@
     if (state.socket) {
       state.socket.emit('driving:practice_start');
     }
-    openModal(`
-      <div class="modal-header">
-        <h3>🚗 운전연습 · Motion Driver 1</h3>
-        <div class="driving-modal-actions">
-          <a class="driving-modal-link" href="${escapeHtml(DRIVING_SCHOOL_URL)}" target="_blank" rel="noopener noreferrer">↗ 새 창 열기</a>
-          <button class="modal-close" data-close-modal type="button">✕</button>
-        </div>
-      </div>
-      <iframe
-        class="driving-app-frame"
-        src="${escapeHtml(DRIVING_SCHOOL_URL)}"
-        title="Motion Driver 1 운전연습"
-        allow="camera; microphone; accelerometer; gyroscope; autoplay; fullscreen"
-        allowfullscreen
-      ></iframe>
-      <p style="margin:8px 0 0;font-size:11px;color:var(--muted);text-align:center;">
-        모션캡쳐 카메라·전체화면이 필요하면 오른쪽 위 [↗ 새 창 열기]를 눌러 실행할 수 있습니다.
-      </p>
-    `, { wide: true });
+    openExternalAppModal(
+      '🚗 운전연습 · Motion Driver 1',
+      DRIVING_SCHOOL_URL,
+      '모션캡쳐 카메라·전체화면이 필요하면 오른쪽 위 [↗ 새 창 열기]를 눌러 실행할 수 있습니다.'
+    );
+  }
+
+  function openArcadeMachineById(machineId) {
+    if (state.roomId !== 'arcade') {
+      showToast('마실 오락실 안에서만 게임기를 이용할 수 있습니다.');
+      return;
+    }
+    const machine = ARCADE_INTERIOR.objects.find((o) => o.id === machineId && o.type === 'arcade_machine');
+    if (!machine) return;
+    if (state.socket) {
+      state.socket.emit('arcade:play_start', { machineId: machine.id, label: machine.label });
+    }
+    openExternalAppModal(
+      `🕹️ ${machine.label}`,
+      machine.url,
+      '카메라(모션 게임)·전체화면 실행이 필요하면 오른쪽 위 [↗ 새 창 열기]를 눌러 실행할 수 있습니다.'
+    );
   }
 
   function openNeighborsModal() {
@@ -859,7 +929,9 @@
       const isMe = u.id === state.user.id;
       const loc = u.roomId === 'town'
         ? '🌳 주택가 도시'
-        : (u.roomId === 'driving_school' ? '🚗 마실 운전교습소' : `🏡 ${u.roomId.slice('house:'.length)}의 집`);
+        : (u.roomId === 'driving_school'
+          ? '🚗 마실 운전교습소'
+          : (u.roomId === 'arcade' ? '🕹️ 마실 오락실' : `🏡 ${u.roomId.slice('house:'.length)}의 집`));
       return `
         <div class="list-card">
           <div class="list-card-meta">
@@ -1130,11 +1202,14 @@
         }
       }
 
-      // 2. 가까운 운전교습소 / 주택 대문
+      // 2. 가까운 공용 건물(운전교습소/오락실) / 주택 대문
       if (!best) {
-        const ds = TOWN_CONFIG.buildings.find((b) => b.id === 'driving_school');
-        if (ds && Math.hypot(self.x - ds.doorX, self.y - ds.doorY) < 74) {
-          best = { type: 'enter_building', buildingId: 'driving_school', label: '🚗 운전교습소 들어가기' };
+        for (const b of TOWN_CONFIG.buildings) {
+          if (!PUBLIC_INTERIORS[b.id]) continue;
+          if (Math.hypot(self.x - b.doorX, self.y - b.doorY) < 74) {
+            best = { type: 'enter_building', buildingId: b.id, label: `🚪 ${b.label} 들어가기` };
+            break;
+          }
         }
       }
       if (!best) {
@@ -1169,19 +1244,22 @@
           }
         }
       }
-    } else if (state.roomId === 'driving_school') {
-      // 1. 교습소 출구 문
-      const door = DRIVING_SCHOOL_INTERIOR.exitDoor;
+    } else if (PUBLIC_INTERIORS[state.roomId]) {
+      const interior = PUBLIC_INTERIORS[state.roomId];
+      // 1. 출구 문
+      const door = interior.exitDoor;
       if (Math.hypot(self.x - door.x, self.y - door.y) < door.radius) {
         best = { type: 'exit_house', label: '🚪 도시(주택가)로 나가기' };
       }
 
-      // 2. 운전연습 시뮬레이터 / 대기석
+      // 2. 시뮬레이터 / 오락실 게임기 / 대기석
       if (!best) {
-        for (const obj of DRIVING_SCHOOL_INTERIOR.objects) {
+        for (const obj of interior.objects) {
           if (Math.hypot(self.x - obj.x, self.y - obj.y) < obj.interactRadius) {
             if (obj.type === 'simulator') {
               best = { type: 'driving_practice', objectId: obj.id, label: '🚗 운전연습 시작하기' };
+            } else if (obj.type === 'arcade_machine') {
+              best = { type: 'arcade_game', objectId: obj.id, label: `🕹️ ${obj.label} 실행` };
             } else {
               best = {
                 type: 'sit',
@@ -1196,7 +1274,7 @@
         }
       }
 
-      // 3. 교습소 내 다른 수강생 아바타
+      // 3. 실내 다른 주민 아바타
       if (!best) {
         for (const p of state.players.values()) {
           if (p.id === self.id) continue;
@@ -1262,9 +1340,8 @@
         y: Math.max(40, Math.min(TOWN_CONFIG.height - 40, y))
       };
     }
-    const b = state.roomId === 'driving_school'
-      ? DRIVING_SCHOOL_INTERIOR.walkBounds
-      : HOUSE_INTERIOR.walkBounds;
+    const publicRoom = PUBLIC_INTERIORS[state.roomId];
+    const b = publicRoom ? publicRoom.walkBounds : HOUSE_INTERIOR.walkBounds;
     return {
       x: Math.max(b.minX, Math.min(b.maxX, x)),
       y: Math.max(b.minY, Math.min(b.maxY, y))
@@ -1286,6 +1363,7 @@
         state.pendingEnterHouseId = null;
         state.pendingEnterBuildingId = null;
         state.pendingDrivingPractice = false;
+        state.pendingArcadeMachine = null;
         moving = true;
       } else if (state.moveTarget) {
         const dx = state.moveTarget.x - self.x;
@@ -1297,7 +1375,7 @@
           moving = true;
         } else {
           state.moveTarget = null;
-          if (state.pendingExitHouse && (state.roomId.startsWith('house:') || state.roomId === 'driving_school')) {
+          if (state.pendingExitHouse && (state.roomId.startsWith('house:') || PUBLIC_INTERIORS[state.roomId])) {
             state.pendingExitHouse = false;
             state.socket.emit('room:exit_house');
           } else if (state.pendingEnterBuildingId && state.roomId === 'town') {
@@ -1311,6 +1389,10 @@
           } else if (state.pendingDrivingPractice && state.roomId === 'driving_school') {
             state.pendingDrivingPractice = false;
             openDrivingPracticeModal();
+          } else if (state.pendingArcadeMachine && state.roomId === 'arcade') {
+            const machineId = state.pendingArcadeMachine;
+            state.pendingArcadeMachine = null;
+            openArcadeMachineById(machineId);
           }
         }
       }

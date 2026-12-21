@@ -9,13 +9,14 @@ window.MasilWorld = (function () {
     park: {
       x: 585,
       y: 460,
-      width: 630,
+      width: 610,
       height: 380,
       fountain: { x: 900, y: 645, radius: 52 }
     },
     buildings: [
       { id: 'cafe_masil', type: 'cafe', label: '마실 카페', x: 90, y: 510, width: 180, height: 150 },
       { id: 'driving_school', type: 'driving_school', label: '마실 운전교습소', x: 380, y: 470, width: 185, height: 155, doorX: 472, doorY: 652 },
+      { id: 'arcade', type: 'arcade', label: '마실 오락실', x: 1215, y: 470, width: 175, height: 155, doorX: 1302, doorY: 652 },
       { id: 'mart_masil', type: 'mart', label: '동네 편의점', x: 1500, y: 510, width: 180, height: 150 }
     ],
     objects: [
@@ -29,7 +30,7 @@ window.MasilWorld = (function () {
     trees: [
       { x: 60, y: 345 }, { x: 400, y: 345 }, { x: 610, y: 345 }, { x: 890, y: 345 }, { x: 1170, y: 345 }, { x: 1380, y: 345 }, { x: 1730, y: 345 },
       { x: 60, y: 945 }, { x: 400, y: 945 }, { x: 610, y: 945 }, { x: 890, y: 945 }, { x: 1170, y: 945 }, { x: 1380, y: 945 }, { x: 1730, y: 945 },
-      { x: 615, y: 495 }, { x: 1185, y: 495 }, { x: 615, y: 805 }, { x: 1185, y: 805 }
+      { x: 615, y: 495 }, { x: 1165, y: 495 }, { x: 615, y: 805 }, { x: 1165, y: 805 }
     ]
   };
 
@@ -76,6 +77,43 @@ window.MasilWorld = (function () {
       { id: 'sim_2', type: 'simulator', label: '운전연습 시뮬레이터 2번', x: 540, y: 245, interactRadius: 86 },
       { id: 'driving_chair', type: 'chair', label: '교습소 대기 의자', x: 380, y: 205, interactRadius: 58 }
     ]
+  };
+
+  const ARCADE_INTERIOR = {
+    width: 760,
+    height: 560,
+    walkBounds: { minX: 64, maxX: 696, minY: 108, maxY: 504 },
+    spawnX: 380,
+    spawnY: 410,
+    exitDoor: { x: 380, y: 512, radius: 68 },
+    objects: [
+      {
+        id: 'arcade_defense',
+        type: 'arcade_machine',
+        label: '디펜스게임',
+        url: 'https://kiuza1004.github.io/defenders4/',
+        accent: '#4ea8de',
+        x: 230,
+        y: 250,
+        interactRadius: 88
+      },
+      {
+        id: 'arcade_fighter',
+        type: 'arcade_machine',
+        label: '모션 격투기게임',
+        url: 'https://kiuza1004.github.io/motion_fighter3/',
+        accent: '#ff6b6b',
+        x: 530,
+        y: 250,
+        interactRadius: 88
+      },
+      { id: 'arcade_sofa', type: 'chair', label: '오락실 대기 의자', x: 380, y: 205, interactRadius: 58 }
+    ]
+  };
+
+  const PUBLIC_INTERIORS = {
+    driving_school: DRIVING_SCHOOL_INTERIOR,
+    arcade: ARCADE_INTERIOR
   };
 
   const ROOF_PALETTE = [
@@ -135,6 +173,8 @@ window.MasilWorld = (function () {
     HOUSE_INTERIOR,
     DRIVING_SCHOOL_INTERIOR,
     DRIVING_SCHOOL_URL,
+    ARCADE_INTERIOR,
+    PUBLIC_INTERIORS,
     WALLPAPER_MAP,
     ROOF_PALETTE,
     HAIR_COLORS,

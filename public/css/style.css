@@ -368,6 +368,18 @@ html, body {
   color: #fff;
 }
 
+.icon-pill-btn.arcade-cta {
+  background: #5f3dc4;
+  border-color: #5f3dc4;
+  color: #fff;
+}
+
+.icon-pill-btn.arcade-cta-alt {
+  background: #d6336c;
+  border-color: #d6336c;
+  color: #fff;
+}
+
 .modal-sheet.modal-wide {
   max-width: 920px;
   width: 96vw;

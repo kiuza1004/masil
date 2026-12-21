@@ -4,7 +4,14 @@
  * 2D HTML5 Canvas 가상공간 렌더러 (단독 주택가 도시 + 단독 주택 실내 + 미니맵 + 아바타/말풍선/이모티콘)
  */
 window.MasilRenderer = (function () {
-  const { TOWN_CONFIG, HOUSE_INTERIOR, DRIVING_SCHOOL_INTERIOR, WALLPAPER_MAP, EMOTE_EMOJI } = window.MasilWorld;
+  const {
+    TOWN_CONFIG,
+    HOUSE_INTERIOR,
+    DRIVING_SCHOOL_INTERIOR,
+    ARCADE_INTERIOR,
+    WALLPAPER_MAP,
+    EMOTE_EMOJI
+  } = window.MasilWorld;
 
   function roundRect(ctx, x, y, w, h, r) {
     const radius = Math.min(r, w / 2, h / 2);
@@ -275,10 +282,84 @@ window.MasilRenderer = (function () {
       }
     }
 
-    function drawCommercialBuilding(b, state) {
+    function drawArcadeExterior(b, highlight, animTick) {
+      // 오락실 앞 네온 광장 바닥
+      ctx.fillStyle = '#e3dff0';
+      roundRect(ctx, b.x - 14, b.y - 10, b.width + 28, b.height + 64, 16);
+      ctx.fill();
+      ctx.strokeStyle = '#a799d4';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // 그림자 & 외벽
+      ctx.fillStyle = 'rgba(28, 22, 48, 0.2)';
+      roundRect(ctx, b.x + 8, b.y + 10, b.width, b.height, 12);
+      ctx.fill();
+
+      ctx.fillStyle = '#25213d';
+      roundRect(ctx, b.x, b.y + 28, b.width, b.height - 28, 10);
+      ctx.fill();
+      ctx.strokeStyle = '#6c5ce7';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      // 네온 간판 지붕
+      const glow = 0.75 + Math.sin(animTick * 0.12) * 0.25;
+      ctx.fillStyle = '#5f3dc4';
+      roundRect(ctx, b.x - 6, b.y, b.width + 12, 46, 10);
+      ctx.fill();
+      ctx.strokeStyle = `rgba(94, 234, 212, ${glow.toFixed(2)})`;
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 13px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('🕹️ 마실 오락실', b.x + b.width / 2, b.y + 22);
+
+      // 쇼윈도 게임 포스터 & 출입문
+      ctx.fillStyle = '#38bdf8';
+      roundRect(ctx, b.x + 16, b.y + 62, 72, 46, 6);
+      ctx.fill();
+      ctx.fillStyle = '#1e1b38';
+      ctx.font = 'bold 10px sans-serif';
+      ctx.fillText('게임 2종', b.x + 52, b.y + 85);
+
+      ctx.fillStyle = '#f43f5e';
+      roundRect(ctx, b.x + 108, b.y + 72, 48, 82, 6);
+      ctx.fill();
+      ctx.fillStyle = '#ffe066';
+      ctx.beginPath();
+      ctx.arc(b.x + 146, b.y + 112, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 입구 표지판
+      ctx.fillStyle = '#5f3dc4';
+      roundRect(ctx, b.doorX - 52, b.doorY - 12, 104, 22, 11);
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.fillText('🕹️ 오락실 입구', b.doorX, b.doorY);
+
+      if (highlight) {
+        ctx.strokeStyle = '#5eead4';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(b.doorX, b.doorY, 28, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+
+    function drawCommercialBuilding(b, state, animTick) {
       if (b.type === 'driving_school') {
         const isNear = state.activeAction && state.activeAction.buildingId === b.id;
         drawDrivingSchoolExterior(b, isNear);
+        return;
+      }
+      if (b.type === 'arcade') {
+        const isNear = state.activeAction && state.activeAction.buildingId === b.id;
+        drawArcadeExterior(b, isNear, animTick);
         return;
       }
       // 마당/테라스 바닥
@@ -488,9 +569,9 @@ window.MasilRenderer = (function () {
       ctx.arc(f.x, f.y, ripple, 0, Math.PI * 2);
       ctx.stroke();
 
-      // 상가 건물 (마실 카페, 운전교습소, 동네 편의점)
+      // 상가 건물 (마실 카페, 운전교습소, 오락실, 동네 편의점)
       for (const b of TOWN_CONFIG.buildings) {
-        drawCommercialBuilding(b, state);
+        drawCommercialBuilding(b, state, animTick);
       }
 
       // 공용 오브젝트 (마을 게시판, 공원 벤치)
@@ -781,6 +862,134 @@ window.MasilRenderer = (function () {
       ctx.fillText('🚪 도시로 나가기', door.x, door.y);
     }
 
+    function drawArcadeInterior(state, animTick) {
+      const w = ARCADE_INTERIOR.width;
+      const h = ARCADE_INTERIOR.height;
+
+      // 바깥 정원 & 거리 미리보기
+      ctx.fillStyle = '#cfe4c2';
+      ctx.fillRect(-700, -700, w + 1400, h + 1400);
+      ctx.fillStyle = '#e3dff0';
+      ctx.fillRect(-700, h + 28, w + 1400, 120);
+
+      // 오락실 실내 바닥 (네온 아케이드 카펫)
+      ctx.fillStyle = '#241e38';
+      roundRect(ctx, 24, 24, w - 48, h - 48, 18);
+      ctx.fill();
+
+      // 중앙 네온 플로어 존
+      ctx.fillStyle = '#2f274a';
+      roundRect(ctx, 68, 136, w - 136, h - 210, 18);
+      ctx.fill();
+      ctx.strokeStyle = '#6c5ce7';
+      ctx.lineWidth = 3;
+      roundRect(ctx, 88, 156, w - 176, h - 250, 14);
+      ctx.stroke();
+
+      // 북쪽 벽 & 네온 간판
+      ctx.fillStyle = '#332b54';
+      roundRect(ctx, 24, 24, w - 48, 86, 14);
+      ctx.fill();
+      ctx.strokeStyle = '#845ef7';
+      ctx.lineWidth = 5;
+      roundRect(ctx, 24, 24, w - 48, h - 48, 18);
+      ctx.stroke();
+
+      ctx.fillStyle = '#5f3dc4';
+      roundRect(ctx, 195, 40, 370, 48, 10);
+      ctx.fill();
+      ctx.strokeStyle = '#5eead4';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 15px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('🕹️ 마실 오락실 · 아케이드 게임존', 380, 64);
+
+      // 대기 의자 (380, 205)
+      ctx.fillStyle = '#845ef7';
+      roundRect(ctx, 340, 188, 80, 34, 8);
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 10px sans-serif';
+      ctx.fillText('대기석', 380, 205);
+
+      // 오락실 게임기 2대 (디펜스게임 / 모션 격투기게임)
+      const machines = ARCADE_INTERIOR.objects.filter((o) => o.type === 'arcade_machine');
+      const pulse = Math.sin(animTick * 0.1) * 3;
+      machines.forEach((m) => {
+        const isNear = state.activeAction && state.activeAction.objectId === m.id;
+        const accent = m.accent || '#4ea8de';
+
+        // 바닥 발광 패드
+        ctx.fillStyle = isNear ? 'rgba(94, 234, 212, 0.28)' : 'rgba(255, 255, 255, 0.08)';
+        roundRect(ctx, m.x - 92, m.y - 72, 184, 146, 16);
+        ctx.fill();
+
+        // 아케이드 캐비닛 본체
+        ctx.fillStyle = '#181429';
+        roundRect(ctx, m.x - 68, m.y - 58, 136, 114, 10);
+        ctx.fill();
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+
+        // 화면 스크린
+        ctx.fillStyle = accent;
+        roundRect(ctx, m.x - 56, m.y - 44, 112, 54, 6);
+        ctx.fill();
+        ctx.fillStyle = '#0f172a';
+        ctx.font = 'bold 12px sans-serif';
+        ctx.fillText(m.label, m.x, m.y - 17);
+
+        // 조이스틱 & 버튼 패널
+        ctx.fillStyle = '#312b4b';
+        roundRect(ctx, m.x - 56, m.y + 18, 112, 26, 6);
+        ctx.fill();
+        // 스틱
+        ctx.fillStyle = '#e03131';
+        ctx.beginPath();
+        ctx.arc(m.x - 28, m.y + 30, 6, 0, Math.PI * 2);
+        ctx.fill();
+        // 버튼들
+        ctx.fillStyle = '#ffd43b';
+        ctx.beginPath();
+        ctx.arc(m.x + 12, m.y + 29, 4, 0, Math.PI * 2);
+        ctx.arc(m.x + 26, m.y + 33, 4, 0, Math.PI * 2);
+        ctx.arc(m.x + 38, m.y + 27, 4, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 상단 말머리 배지
+        ctx.fillStyle = accent;
+        roundRect(ctx, m.x - 74, m.y - 86 + pulse * 0.4, 148, 22, 11);
+        ctx.fill();
+        ctx.fillStyle = '#0f172a';
+        ctx.font = 'bold 11px sans-serif';
+        ctx.fillText(`🎮 ${m.label} (탭)`, m.x, m.y - 75 + pulse * 0.4);
+
+        if (isNear) {
+          ctx.strokeStyle = '#5eead4';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(m.x, m.y, 78, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      });
+
+      // 출구 문
+      const door = ARCADE_INTERIOR.exitDoor;
+      ctx.fillStyle = '#e06d53';
+      roundRect(ctx, door.x - 66, door.y - 20, 132, 40, 10);
+      ctx.fill();
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 12px sans-serif';
+      ctx.fillText('🚪 도시로 나가기', door.x, door.y);
+    }
+
     function drawMinimap(state, vw) {
       if (state.roomId !== 'town') return;
       const mw = 108;
@@ -809,9 +1018,11 @@ window.MasilRenderer = (function () {
       ctx.fillStyle = 'rgba(151, 191, 139, 0.55)';
       ctx.fillRect(mx + p.x * sx, my + p.y * sy, p.width * sx, p.height * sy);
 
-      // 공용 건물 (운전교습소 강조)
+      // 공용 건물 (운전교습소 / 오락실 강조)
       for (const b of TOWN_CONFIG.buildings) {
-        ctx.fillStyle = b.type === 'driving_school' ? '#245c94' : '#8c5a3c';
+        if (b.type === 'driving_school') ctx.fillStyle = '#245c94';
+        else if (b.type === 'arcade') ctx.fillStyle = '#6c5ce7';
+        else ctx.fillStyle = '#8c5a3c';
         ctx.fillRect(mx + b.x * sx, my + b.y * sy, Math.max(5, b.width * sx), Math.max(5, b.height * sy));
       }
 
@@ -893,6 +1104,8 @@ window.MasilRenderer = (function () {
         drawTown(state, animTick);
       } else if (state.roomId === 'driving_school') {
         drawDrivingSchoolInterior(state, animTick);
+      } else if (state.roomId === 'arcade') {
+        drawArcadeInterior(state, animTick);
       } else {
         drawHouseInterior(state, animTick);
       }
