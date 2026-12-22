@@ -661,7 +661,7 @@
       locationSub.textContent = `${netTag} · 혼자 순차듣기 · 동네 방송`;
     } else if (isLibrary) {
       locationTitle.textContent = '📚 마실 도서관';
-      locationSub.textContent = `${netTag} · 7개 분야 140편 · 텍스트 & 음성 읽기`;
+      locationSub.textContent = `${netTag} · 14개 분야 274편 · 텍스트 & 음성 읽기`;
     } else {
       const meta = state.houseMeta || {};
       const lockBadge = meta.isOpen ? '🔓 열림' : '🔒 잠김';
@@ -1072,7 +1072,7 @@
     );
   }
 
-  // ===== 마실 도서관 (140편 도서 열람 + 음성 읽어주기) =====
+  // ===== 마실 도서관 (274편 도서 열람 + 음성 읽어주기) =====
   function filterLibraryBooks(snap) {
     const query = String(state.libraryQuery || '').trim().toLowerCase();
     return (snap.books || []).filter((b) => {
@@ -1319,7 +1319,7 @@
 
     let listBodyHtml = '';
     if (snap.loading && totalCount === 0) {
-      listBodyHtml = '<p style="text-align:center;color:var(--muted);font-size:13px;">도서 목록(140편)을 불러오는 중입니다...</p>';
+      listBodyHtml = '<p style="text-align:center;color:var(--muted);font-size:13px;">도서 목록(274편)을 불러오는 중입니다...</p>';
     } else if (snap.error && totalCount === 0) {
       listBodyHtml = `<p style="color:#c93b2b;font-size:13px;">${escapeHtml(snap.error)}</p>`;
     } else {

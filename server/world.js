@@ -142,7 +142,7 @@ const LIBRARY_INTERIOR = {
   spawnY: 410,
   exitDoor: { x: 380, y: 512, radius: 68 },
   objects: [
-    { id: 'library_kiosk', type: 'library_kiosk', label: '도서 열람대 (140편 책장)', x: 380, y: 235, interactRadius: 96 },
+    { id: 'library_kiosk', type: 'library_kiosk', label: '도서 열람대 (274편 책장)', x: 380, y: 235, interactRadius: 96 },
     { id: 'library_chair_l', type: 'chair', label: '독서 테이블 (좌)', x: 200, y: 295, interactRadius: 60 },
     { id: 'library_chair_r', type: 'chair', label: '독서 테이블 (우)', x: 560, y: 295, interactRadius: 60 }
   ]

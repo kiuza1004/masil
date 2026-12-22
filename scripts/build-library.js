@@ -4,7 +4,8 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
-const SOURCE_PATH = path.join(ROOT, 'data', '가상도서관-전체작품집-140편.txt');
+const SOURCE_DIR = path.join(ROOT, 'data', '대표작');
+const ANTHOLOGY_FILENAME = '가상도서관-전체작품집-260편.txt';
 const OUTPUT_PATH = path.join(ROOT, 'public', 'data', 'library_books.json');
 
 const CATEGORY_META = {
@@ -14,17 +15,93 @@ const CATEGORY_META = {
   '04-세계위인전': { id: 'world_biography', label: '세계위인전', icon: '🌍' },
   '05-연애소설-시': { id: 'romance_poem', label: '연애소설·시', icon: '💌' },
   '06-무협': { id: 'martial_arts', label: '무협', icon: '⚔️' },
-  '07-코믹스': { id: 'comic', label: '코믹스', icon: '😂' }
+  '07-코믹스': { id: 'comic', label: '코믹스', icon: '😂' },
+  '08-추리미스터리': { id: 'mystery', label: '추리미스터리', icon: '🕵️' },
+  '09-공포': { id: 'horror', label: '공포', icon: '👻' },
+  '10-SF': { id: 'sf', label: 'SF', icon: '🚀' },
+  '11-역사소설': { id: 'history', label: '역사소설', icon: '📜' },
+  '12-동화': { id: 'fairytale', label: '동화', icon: '🐣' },
+  '13-자기계발': { id: 'self_help', label: '자기계발', icon: '🌱' }
 };
 
-function parseLibraryText(rawText) {
-  const normalized = String(rawText || '').replace(/\r\n/g, '\n');
-  const lines = normalized.split('\n');
+const FEATURED_GENRE_ORDER = [
+  '판타지', '전래동화', '국내위인전', '세계위인전', '연애소설', '시',
+  '무협', '코믹스', '추리미스터리', '공포', 'SF', '역사소설', '동화', '자기계발'
+];
 
-  // 첫 번째 본문 카테고리(# 01-판타지 등) 시작 지점 탐색 (목차 구간 제외)
-  let bodyStartIdx = lines.findIndex((line, idx) => idx > 5 && /^#\s+\d{2}-/.test(line.trim()));
-  if (bodyStartIdx < 0) bodyStartIdx = 0;
+function splitParagraphs(text) {
+  return String(text || '')
+    .replace(/\r\n/g, '\n')
+    .split(/\n\s*\n/)
+    .map((p) => p.split('\n').map((l) => l.trim()).filter(Boolean).join('\n'))
+    .filter(Boolean);
+}
 
+function buildPreview(paragraphs, prefixLabel) {
+  const joined = paragraphs.slice(0, 2).join(' ').replace(/\s+/g, ' ').trim();
+  const base = prefixLabel ? `[${prefixLabel}] ${joined}` : joined;
+  return base.length > 76 ? `${base.slice(0, 76)}...` : base;
+}
+
+function parseFeaturedStandaloneFiles(sourceDir) {
+  const entries = fs.readdirSync(sourceDir, { withFileTypes: true })
+    .filter((d) => d.isFile() && d.name.endsWith('.txt') && d.name !== ANTHOLOGY_FILENAME)
+    .map((d) => {
+      const dashIdx = d.name.indexOf('-');
+      const genre = dashIdx > 0 ? d.name.slice(0, dashIdx).trim() : '대표작';
+      const orderIdx = FEATURED_GENRE_ORDER.indexOf(genre);
+      return {
+        name: d.name,
+        genre,
+        sortKey: orderIdx >= 0 ? orderIdx : 999,
+        fullPath: path.join(sourceDir, d.name)
+      };
+    })
+    .sort((a, b) => (a.sortKey - b.sortKey) || a.name.localeCompare(b.name, 'ko'));
+
+  if (entries.length === 0) return { category: null, books: [] };
+
+  const catEntry = {
+    id: 'featured',
+    rawKey: '00-대표작',
+    label: '장편 대표작',
+    icon: '⭐',
+    count: 0
+  };
+
+  const books = [];
+  entries.forEach((item) => {
+    const raw = fs.readFileSync(item.fullPath, 'utf8').replace(/\r\n/g, '\n');
+    const lines = raw.split('\n');
+    let firstIdx = 0;
+    while (firstIdx < lines.length && !lines[firstIdx].trim()) firstIdx += 1;
+    if (firstIdx >= lines.length) return;
+
+    const title = lines[firstIdx].trim();
+    const bodyText = lines.slice(firstIdx + 1).join('\n').trim();
+    const paragraphs = splitParagraphs(bodyText);
+    if (!title || paragraphs.length === 0) return;
+
+    catEntry.count += 1;
+    const seq = String(catEntry.count).padStart(2, '0');
+    books.push({
+      id: `featured_${seq}`,
+      number: catEntry.count,
+      categoryId: catEntry.id,
+      categoryLabel: catEntry.label,
+      categoryIcon: catEntry.icon,
+      genreLabel: item.genre,
+      title,
+      preview: buildPreview(paragraphs, item.genre),
+      paragraphs
+    });
+  });
+
+  return { category: catEntry.count > 0 ? catEntry : null, books };
+}
+
+function parseAnthology260(rawText, startNumber) {
+  const lines = String(rawText || '').replace(/\r\n/g, '\n').split('\n');
   const categories = [];
   const catMap = new Map();
   const books = [];
@@ -45,11 +122,7 @@ function parseLibraryText(rawText) {
 
     const title = trimmedLines[0].trim();
     const restText = trimmedLines.slice(1).join('\n').trim();
-    const paragraphs = restText
-      .split(/\n\s*\n/)
-      .map((p) => p.split('\n').map((l) => l.trim()).filter(Boolean).join('\n'))
-      .filter(Boolean);
-
+    const paragraphs = splitParagraphs(restText);
     if (!title || paragraphs.length === 0) return;
 
     const meta = CATEGORY_META[currentCatKey] || {
@@ -73,33 +146,36 @@ function parseLibraryText(rawText) {
 
     catEntry.count += 1;
     const seqInCat = String(catEntry.count).padStart(2, '0');
-    const preview = paragraphs[0].replace(/\s+/g, ' ').slice(0, 72);
-
     books.push({
       id: `${meta.id}_${seqInCat}`,
-      number: books.length + 1,
+      number: startNumber + books.length + 1,
       categoryId: meta.id,
       categoryLabel: meta.label,
       categoryIcon: meta.icon,
       title,
-      preview: preview + (paragraphs[0].length > 72 ? '...' : ''),
+      preview: buildPreview(paragraphs, ''),
       paragraphs
     });
   }
 
-  for (let i = bodyStartIdx; i < lines.length; i += 1) {
-    const trimmed = lines[i].trim();
-    const catMatch = trimmed.match(/^#\s+(\d{2}-.+)$/);
-    if (catMatch) {
+  for (let i = 0; i < lines.length; i += 1) {
+    const isTopRule = /^={10,}$/.test(lines[i].trim());
+    const nextLine = i + 1 < lines.length ? lines[i + 1].trim() : '';
+    const thirdLine = i + 2 < lines.length ? lines[i + 2].trim() : '';
+    const hdrMatch = isTopRule && /^={10,}$/.test(thirdLine)
+      ? nextLine.match(/^\[(\d{2}-[^\]]+)\]\s*(.+)$/)
+      : null;
+
+    if (hdrMatch) {
       flushBookBlock();
-      currentCatKey = catMatch[1].trim();
+      currentCatKey = hdrMatch[1].trim();
+      i += 2;
       continue;
     }
-    if (trimmed === '---') {
-      flushBookBlock();
-      continue;
+
+    if (currentCatKey) {
+      blockLines.push(lines[i]);
     }
-    blockLines.push(lines[i]);
   }
   flushBookBlock();
 
@@ -107,12 +183,32 @@ function parseLibraryText(rawText) {
 }
 
 function main() {
-  if (!fs.existsSync(SOURCE_PATH)) {
-    console.error(`[build-library] Source file not found: ${SOURCE_PATH}`);
+  if (!fs.existsSync(SOURCE_DIR)) {
+    console.error(`[build-library] Source directory not found: ${SOURCE_DIR}`);
     process.exit(1);
   }
-  const raw = fs.readFileSync(SOURCE_PATH, 'utf8');
-  const { categories, books } = parseLibraryText(raw);
+
+  const featured = parseFeaturedStandaloneFiles(SOURCE_DIR);
+  const categories = [];
+  const books = [];
+
+  if (featured.category) {
+    categories.push(featured.category);
+    books.push(...featured.books);
+  }
+
+  const anthologyPath = path.join(SOURCE_DIR, ANTHOLOGY_FILENAME);
+  if (fs.existsSync(anthologyPath)) {
+    const raw260 = fs.readFileSync(anthologyPath, 'utf8');
+    const parsed260 = parseAnthology260(raw260, books.length);
+    categories.push(...parsed260.categories);
+    books.push(...parsed260.books);
+  }
+
+  if (books.length === 0) {
+    console.error('[build-library] No books parsed from data/대표작');
+    process.exit(1);
+  }
 
   const outDir = path.dirname(OUTPUT_PATH);
   if (!fs.existsSync(outDir)) {

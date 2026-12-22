@@ -1313,7 +1313,7 @@ window.MasilRenderer = (function () {
       ctx.font = 'bold 15px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('📚 마실 도서관 · 140편 서재', 380, 64);
+      ctx.fillText('📚 마실 도서관 · 274편 서재', 380, 64);
 
       // 대형 책장 4개 (상단 좌/우, 측면 좌/우)
       const shelves = [
