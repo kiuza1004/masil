@@ -44,9 +44,16 @@ function attachSocketHandlers(io, store) {
   }
 
   function serializeTownMusic() {
+    const now = Date.now();
+    const current = townMusic.current
+      ? {
+          ...townMusic.current,
+          elapsedMs: Math.max(0, now - (Number(townMusic.current.startedAt) || now))
+        }
+      : null;
     return {
       rev: townMusic.rev,
-      current: townMusic.current,
+      current,
       queue: townMusic.queue
     };
   }

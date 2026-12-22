@@ -227,6 +227,32 @@ window.MasilStandalone = (function () {
     let closed = false;
     const townMusic = { rev: 0, current: null, queue: [] };
     const endedPlayIds = new Set();
+    const endedPlayIdList = [];
+    const cancelledQueueIds = new Set();
+    const cancelledQueueIdList = [];
+    let lastMusicSyncSentAt = 0;
+
+    function recordEndedPlayId(playId) {
+      if (!playId || endedPlayIds.has(playId)) return false;
+      endedPlayIds.add(playId);
+      endedPlayIdList.push(playId);
+      while (endedPlayIdList.length > 80) {
+        const old = endedPlayIdList.shift();
+        endedPlayIds.delete(old);
+      }
+      return true;
+    }
+
+    function recordCancelledQueueId(queueId) {
+      if (!queueId || cancelledQueueIds.has(queueId)) return false;
+      cancelledQueueIds.add(queueId);
+      cancelledQueueIdList.push(queueId);
+      while (cancelledQueueIdList.length > 40) {
+        const old = cancelledQueueIdList.shift();
+        cancelledQueueIds.delete(old);
+      }
+      return true;
+    }
 
     function sanitizeSong(raw) {
       if (!raw || typeof raw !== 'object') return null;
@@ -237,10 +263,50 @@ window.MasilStandalone = (function () {
       return { id, title, url };
     }
 
+    function sanitizeDurationSec(rawSec) {
+      const sec = Number(rawSec);
+      return Number.isFinite(sec) ? Math.max(5, Math.min(900, Math.round(sec))) : 240;
+    }
+
+    function cloneTrackWithElapsed(track) {
+      if (!track || !track.song) return null;
+      const now = Date.now();
+      return {
+        ...track,
+        song: { ...track.song },
+        elapsedMs: Math.max(0, now - (Number(track.startedAt) || now))
+      };
+    }
+
+    function serializeTownMusicSync(includeEndedWhenIdle) {
+      const hasActive = Boolean(townMusic.current || townMusic.queue.length > 0);
+      const recentEnded = endedPlayIdList.slice(-20);
+      const recentCancelled = cancelledQueueIdList.slice(-20);
+      if (!hasActive && !includeEndedWhenIdle && recentEnded.length === 0 && recentCancelled.length === 0) {
+        return null;
+      }
+      return {
+        rev: townMusic.rev,
+        current: cloneTrackWithElapsed(townMusic.current),
+        queue: townMusic.queue.slice(),
+        endedPlayIds: recentEnded,
+        cancelledQueueIds: recentCancelled
+      };
+    }
+
+    function broadcastTownMusicSync(force) {
+      const now = Date.now();
+      if (!force && now - lastMusicSyncSentAt < 1200) return;
+      const payload = serializeTownMusicSync(true);
+      if (!payload) return;
+      lastMusicSyncSentAt = now;
+      post('music_sync', { townMusic: payload });
+    }
+
     function emitMusicState() {
       fire('music:state', {
         rev: townMusic.rev,
-        current: townMusic.current,
+        current: cloneTrackWithElapsed(townMusic.current),
         queue: townMusic.queue.slice()
       });
     }
@@ -252,14 +318,166 @@ window.MasilStandalone = (function () {
       });
     }
 
+    function normalizeIncomingTrack(rawTrack) {
+      if (!rawTrack || typeof rawTrack !== 'object' || !rawTrack.playId) return null;
+      if (endedPlayIds.has(rawTrack.playId)) return null;
+      const cleanSong = sanitizeSong(rawTrack.song);
+      if (!cleanSong) return null;
+      const durationSec = sanitizeDurationSec(rawTrack.durationSec);
+      const now = Date.now();
+      const rawElapsed = Number.isFinite(Number(rawTrack.elapsedMs))
+        ? Math.max(0, Number(rawTrack.elapsedMs))
+        : Math.max(0, now - (Number(rawTrack.startedAt) || now));
+      const maxDurMs = Math.max(8000, Math.min(900000, durationSec * 1000 + 4000));
+      if (rawElapsed > maxDurMs) return null;
+      return {
+        playId: String(rawTrack.playId),
+        queueId: rawTrack.queueId ? String(rawTrack.queueId) : undefined,
+        song: cleanSong,
+        requestedById: String(rawTrack.requestedById || ''),
+        requestedByName: String(rawTrack.requestedByName || '주민'),
+        startedAt: now - rawElapsed,
+        durationSec,
+        elapsedMs: rawElapsed
+      };
+    }
+
+    function reconcileTownMusic(incoming, options) {
+      if (!incoming || typeof incoming !== 'object') return false;
+      const opts = options || {};
+      let stateChanged = false;
+      let sawStalePlayFromPeer = false;
+
+      if (Array.isArray(incoming.endedPlayIds)) {
+        incoming.endedPlayIds.forEach((id) => {
+          if (typeof id === 'string' && id) recordEndedPlayId(id);
+        });
+      }
+      if (Array.isArray(incoming.cancelledQueueIds)) {
+        incoming.cancelledQueueIds.forEach((id) => {
+          if (typeof id === 'string' && id) recordCancelledQueueId(id);
+        });
+      }
+
+      if (townMusic.current && endedPlayIds.has(townMusic.current.playId)) {
+        townMusic.current = null;
+        stateChanged = true;
+      }
+
+      if (incoming.current && incoming.current.playId && endedPlayIds.has(incoming.current.playId)) {
+        sawStalePlayFromPeer = true;
+      }
+
+      const incomingCur = normalizeIncomingTrack(incoming.current);
+      if (incomingCur) {
+        if (!townMusic.current) {
+          townMusic.current = incomingCur;
+          stateChanged = true;
+        } else if (townMusic.current.playId === incomingCur.playId) {
+          if (incomingCur.durationSec && townMusic.current.durationSec !== incomingCur.durationSec) {
+            townMusic.current.durationSec = incomingCur.durationSec;
+          }
+        } else {
+          // 두 아바타 간 동네 음악 분열(split-brain) 시 더 먼저 시작된 곡을 단일 정본으로 채택
+          const now = Date.now();
+          const localElapsed = Math.max(0, now - (Number(townMusic.current.startedAt) || now));
+          const diff = incomingCur.elapsedMs - localElapsed;
+          const incomingWins = Math.abs(diff) > 2000
+            ? diff > 0
+            : (
+                incomingCur.startedAt < townMusic.current.startedAt ||
+                (incomingCur.startedAt === townMusic.current.startedAt &&
+                  (String(incomingCur.requestedById).localeCompare(String(townMusic.current.requestedById)) < 0 ||
+                    (incomingCur.requestedById === townMusic.current.requestedById &&
+                      String(incomingCur.playId).localeCompare(String(townMusic.current.playId)) < 0)))
+              );
+
+          if (incomingWins) {
+            const loser = townMusic.current;
+            const isRecentConflict = Math.abs(diff) < 5000;
+            if (!isRecentConflict) {
+              recordEndedPlayId(loser.playId);
+            } else if (
+              loser.requestedById &&
+              loser.requestedById !== incomingCur.requestedById &&
+              !townMusic.queue.some((q) => q.requestedById === loser.requestedById)
+            ) {
+              const qid = loser.queueId || `q-${loser.startedAt}-${loser.requestedById}`;
+              if (!cancelledQueueIds.has(qid)) {
+                townMusic.queue.unshift({
+                  queueId: qid,
+                  song: loser.song,
+                  requestedById: loser.requestedById,
+                  requestedByName: loser.requestedByName,
+                  durationSec: loser.durationSec || 240,
+                  queuedAt: loser.startedAt
+                });
+              }
+            }
+            townMusic.current = incomingCur;
+            stateChanged = true;
+            if (opts.notifyIfReplaced || !isRecentConflict) {
+              fire('notice', {
+                message: `🎵 현재 재생 중인 동네 음악 [${incomingCur.song.title}]으로 동기화되었습니다.`
+              });
+            }
+          } else if (opts.replyOnStale && townMusic.current.requestedById === selfState.id) {
+            broadcastTownMusicSync(false);
+          }
+        }
+      } else if (sawStalePlayFromPeer && opts.replyOnStale && !townMusic.current) {
+        broadcastTownMusicSync(false);
+      }
+
+      // 큐 동기화 (종료·취소되었거나 현재 재생 중인 곡 중복 제거)
+      const beforeQueueStr = JSON.stringify(townMusic.queue);
+      if (cancelledQueueIds.size > 0 || (townMusic.current && townMusic.current.queueId)) {
+        const curQid = townMusic.current && townMusic.current.queueId;
+        const curRequester = townMusic.current && townMusic.current.requestedById;
+        townMusic.queue = townMusic.queue.filter(
+          (q) => q && !cancelledQueueIds.has(q.queueId) && q.queueId !== curQid && q.requestedById !== curRequester
+        );
+      }
+      if (Array.isArray(incoming.queue)) {
+        incoming.queue.forEach((rawQ) => {
+          if (!rawQ || !rawQ.queueId || cancelledQueueIds.has(rawQ.queueId)) return;
+          if (townMusic.current && (townMusic.current.queueId === rawQ.queueId || townMusic.current.requestedById === rawQ.requestedById)) return;
+          const cleanSong = sanitizeSong(rawQ.song);
+          if (!cleanSong || !rawQ.requestedById) return;
+          if (!townMusic.queue.some((q) => q.requestedById === rawQ.requestedById)) {
+            townMusic.queue.push({
+              queueId: String(rawQ.queueId),
+              song: cleanSong,
+              requestedById: String(rawQ.requestedById),
+              requestedByName: String(rawQ.requestedByName || '주민'),
+              durationSec: sanitizeDurationSec(rawQ.durationSec),
+              queuedAt: Number(rawQ.queuedAt) || Date.now()
+            });
+          }
+        });
+        sortMusicQueue();
+      }
+      if (JSON.stringify(townMusic.queue) !== beforeQueueStr) {
+        stateChanged = true;
+      }
+
+      if (stateChanged) {
+        townMusic.rev += 1;
+        emitMusicState();
+      }
+      return stateChanged;
+    }
+
     function advanceLocalMusic(endedPlayId, nextPlayId, nextStartedAt) {
       if (!townMusic.current || townMusic.current.playId !== endedPlayId) return false;
       if (endedPlayIds.has(endedPlayId)) return false;
-      endedPlayIds.add(endedPlayId);
+      recordEndedPlayId(endedPlayId);
       if (townMusic.queue.length > 0) {
         const next = townMusic.queue.shift();
+        const resolvedPlayId = nextPlayId || (next.queueId ? `play-${next.queueId}` : `play-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
         townMusic.current = {
-          playId: nextPlayId || `play-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          playId: resolvedPlayId,
+          queueId: next.queueId,
           song: next.song,
           requestedById: next.requestedById,
           requestedByName: next.requestedByName,
@@ -393,7 +611,7 @@ window.MasilStandalone = (function () {
       }
     }
 
-    function enterRoom(nextRoomId, spawnX, spawnY) {
+    function enterRoom(nextRoomId, spawnX, spawnY, skipBroadcast) {
       const publicRoom = PUBLIC_INTERIORS[nextRoomId];
       const defaultX = nextRoomId === 'town'
         ? TOWN_CONFIG.spawnX
@@ -429,7 +647,9 @@ window.MasilStandalone = (function () {
         houses: getMergedHouses(),
         houseMeta
       });
-      post('room_change', { player: { ...selfState }, house: getSelfHouseMeta() });
+      if (!skipBroadcast) {
+        post('room_change', { player: { ...selfState }, house: getSelfHouseMeta() });
+      }
       emitOnline();
     }
 
@@ -454,13 +674,14 @@ window.MasilStandalone = (function () {
 
         const prevPeer = peers.get(pData.id);
         const isNewPeer = !prevPeer;
+        const isNewSession = isNewPeer || (msg.fromTab && prevPeer.tabId && prevPeer.tabId !== msg.fromTab);
 
         if (hData && hData.ownerId) {
           peerHouses.set(hData.ownerId, hData);
           ensureDistinctLotForSelf(hData);
         }
 
-        const mergedPeer = { ...pData, lastSeen: now };
+        const mergedPeer = { ...pData, tabId: msg.fromTab || (prevPeer && prevPeer.tabId) || null, lastSeen: now };
         peers.set(pData.id, mergedPeer);
 
         if (isNewPeer) {
@@ -469,7 +690,9 @@ window.MasilStandalone = (function () {
             ? '주택가 도시'
             : (pData.roomId === 'driving_school'
               ? '마실 운전교습소'
-              : (pData.roomId === 'arcade' ? '마실 오락실' : '개인 주택'));
+              : (pData.roomId === 'arcade'
+                ? '마실 오락실'
+                : (pData.roomId === 'music_room' ? '마실 음악방' : '개인 주택')));
           fire('chat:message', {
             id: `sys-join-${now}-${pData.id}`,
             kind: 'system',
@@ -480,40 +703,45 @@ window.MasilStandalone = (function () {
           if (pData.roomId === selfState.roomId) {
             fire('player:joined', { ...mergedPeer });
           }
-          if (msg.type === 'hello') {
-            post('hello_ack', {
-              player: { ...selfState },
-              house: getSelfHouseMeta(),
-              townMusic: (townMusic.current || townMusic.queue.length > 0) ? townMusic : null
-            });
-          } else if (msg.type === 'hello_ack' && msg.data && msg.data.townMusic) {
-            const incoming = msg.data.townMusic;
-            if (!townMusic.current && townMusic.queue.length === 0 && (incoming.current || (incoming.queue && incoming.queue.length))) {
-              townMusic.rev = incoming.rev || 1;
-              townMusic.current = incoming.current || null;
-              townMusic.queue = Array.isArray(incoming.queue) ? incoming.queue.slice() : [];
-              emitMusicState();
-            }
-          }
         } else {
-          // room 변경 감지
+          // room 변경 감지 (동일 아이디 재로그인으로 탭이 바뀐 경우도 포함)
           if (prevPeer.roomId !== mergedPeer.roomId) {
             if (prevPeer.roomId === selfState.roomId) fire('player:left', { id: mergedPeer.id });
             if (mergedPeer.roomId === selfState.roomId) fire('player:joined', { ...mergedPeer });
           } else if (mergedPeer.roomId === selfState.roomId) {
-            fire('player:moved', {
-              id: mergedPeer.id,
-              x: mergedPeer.x,
-              y: mergedPeer.y,
-              dir: mergedPeer.dir,
-              pose: mergedPeer.pose,
-              seatId: mergedPeer.seatId
-            });
+            if (isNewSession) {
+              fire('player:joined', { ...mergedPeer });
+            } else {
+              fire('player:moved', {
+                id: mergedPeer.id,
+                x: mergedPeer.x,
+                y: mergedPeer.y,
+                dir: mergedPeer.dir,
+                pose: mergedPeer.pose,
+                seatId: mergedPeer.seatId
+              });
+            }
           }
+        }
+
+        // 재로그인·동시접속 경합과 무관하게 hello 수신 시 항상 현재 동네 음악 상태 응답
+        if (msg.type === 'hello') {
+          post('hello_ack', {
+            player: { ...selfState },
+            house: getSelfHouseMeta(),
+            townMusic: serializeTownMusicSync(false)
+          });
+        } else if ((msg.type === 'hello_ack' || msg.type === 'heartbeat') && msg.data && msg.data.townMusic) {
+          reconcileTownMusic(msg.data.townMusic, {
+            notifyIfReplaced: true,
+            replyOnStale: msg.type === 'heartbeat'
+          });
         }
         emitOnline();
       } else if (msg.type === 'bye') {
         const p = peers.get(msg.fromId);
+        // 이전 세션의 지연된 bye 패킷이 새 로그인 세션을 지우지 않도록 탭 ID 확인
+        if (p && p.tabId && msg.fromTab && p.tabId !== msg.fromTab) return;
         peers.delete(msg.fromId);
         if (p) {
           if (p.roomId === selfState.roomId) fire('player:left', { id: msg.fromId });
@@ -535,7 +763,7 @@ window.MasilStandalone = (function () {
         }
         const prev = peers.get(p.id);
         const wasSame = prev && prev.roomId === selfState.roomId;
-        peers.set(p.id, { ...p, lastSeen: now });
+        peers.set(p.id, { ...p, tabId: msg.fromTab || (prev && prev.tabId) || null, lastSeen: now });
         const nowSame = p.roomId === selfState.roomId;
         if (wasSame && !nowSame) fire('player:left', { id: p.id });
         if (!wasSame && nowSame) fire('player:joined', { ...p });
@@ -549,7 +777,7 @@ window.MasilStandalone = (function () {
           }
         } else if (msg.data && msg.data.snapshot) {
           const snap = msg.data.snapshot;
-          peers.set(snap.id, { ...snap, lastSeen: now });
+          peers.set(snap.id, { ...snap, tabId: msg.fromTab || null, lastSeen: now });
           if (snap.roomId === selfState.roomId) fire('player:joined', { ...snap });
           emitOnline();
         }
@@ -633,45 +861,61 @@ window.MasilStandalone = (function () {
       } else if (msg.type === 'music_play') {
         const track = msg.data && msg.data.track;
         if (!track || !track.song) return;
+        const incomingTrack = normalizeIncomingTrack(track);
+        if (!incomingTrack) return;
         if (!townMusic.current) {
-          townMusic.current = track;
+          townMusic.current = incomingTrack;
           townMusic.rev += 1;
           emitMusicState();
           fire('chat:message', {
-            id: `mus-${now}-${track.requestedById}`,
+            id: `mus-${now}-${incomingTrack.requestedById}`,
             kind: 'system',
-            message: `🎵 ${track.requestedByName}님이 동네 전체에 [${track.song.title}]을(를) 틀었습니다!`,
+            message: `🎵 ${incomingTrack.requestedByName}님이 동네 전체에 [${incomingTrack.song.title}]을(를) 틀었습니다!`,
             timestamp: now
           });
-        } else if (
-          track.playId !== townMusic.current.playId &&
-          Math.abs(track.startedAt - townMusic.current.startedAt) < 5000
-        ) {
-          // 동시 재생 충돌 시 시간/아이디 순으로 승자 결정, 다른 곡은 예약열 맨 앞으로 이동
-          const incomingWins =
-            track.startedAt < townMusic.current.startedAt ||
-            (track.startedAt === townMusic.current.startedAt && track.requestedById < townMusic.current.requestedById);
-          const loser = incomingWins ? townMusic.current : track;
-          if (incomingWins) townMusic.current = track;
-          if (!townMusic.queue.some((q) => q.requestedById === loser.requestedById)) {
-            townMusic.queue.unshift({
-              queueId: `q-${loser.startedAt}-${loser.requestedById}`,
-              song: loser.song,
-              requestedById: loser.requestedById,
-              requestedByName: loser.requestedByName,
-              durationSec: loser.durationSec || 240,
-              queuedAt: loser.startedAt
-            });
+        } else if (incomingTrack.playId !== townMusic.current.playId) {
+          const localElapsed = Math.max(0, now - (Number(townMusic.current.startedAt) || now));
+          const diff = incomingTrack.elapsedMs - localElapsed;
+          if (Math.abs(diff) < 5000) {
+            // 동시 재생 충돌 시 시간/아이디 순으로 승자 결정, 다른 곡은 예약열 맨 앞으로 이동
+            const incomingWins =
+              incomingTrack.startedAt < townMusic.current.startedAt ||
+              (incomingTrack.startedAt === townMusic.current.startedAt &&
+                String(incomingTrack.requestedById).localeCompare(String(townMusic.current.requestedById)) < 0);
+            const loser = incomingWins ? townMusic.current : incomingTrack;
+            if (incomingWins) townMusic.current = incomingTrack;
+            if (!townMusic.queue.some((q) => q.requestedById === loser.requestedById)) {
+              townMusic.queue.unshift({
+                queueId: loser.queueId || `q-${loser.startedAt}-${loser.requestedById}`,
+                song: loser.song,
+                requestedById: loser.requestedById,
+                requestedByName: loser.requestedByName,
+                durationSec: loser.durationSec || 240,
+                queuedAt: loser.startedAt
+              });
+            }
+            townMusic.rev += 1;
+            emitMusicState();
+          } else {
+            // 기존 동네 음악이 이미 진행 중인 상태에서의 뒤늦은 전체 틀기는 기존 곡을 정본으로 동기화
+            if (diff > 5000) {
+              reconcileTownMusic({ current: incomingTrack }, { notifyIfReplaced: true });
+            } else {
+              broadcastTownMusicSync(townMusic.current.requestedById === selfState.id);
+            }
           }
-          townMusic.rev += 1;
-          emitMusicState();
+        }
+      } else if (msg.type === 'music_sync') {
+        if (msg.data && msg.data.townMusic) {
+          reconcileTownMusic(msg.data.townMusic, { notifyIfReplaced: true });
         }
       } else if (msg.type === 'music_reserve') {
         const entry = msg.data && msg.data.entry;
         if (!entry || !entry.song) return;
         if (!townMusic.current) {
           townMusic.current = {
-            playId: `play-${entry.queuedAt}-${entry.requestedById}`,
+            playId: entry.queueId ? `play-${entry.queueId}` : `play-${entry.queuedAt}-${entry.requestedById}`,
+            queueId: entry.queueId,
             song: entry.song,
             requestedById: entry.requestedById,
             requestedByName: entry.requestedByName,
@@ -699,8 +943,17 @@ window.MasilStandalone = (function () {
         }
       } else if (msg.type === 'music_cancel') {
         const uid = msg.data && msg.data.userId;
+        if (msg.data && msg.data.queueId) {
+          recordCancelledQueueId(msg.data.queueId);
+        }
         const before = townMusic.queue.length;
-        townMusic.queue = townMusic.queue.filter((q) => q.requestedById !== uid);
+        townMusic.queue = townMusic.queue.filter((q) => {
+          if (q.requestedById === uid) {
+            recordCancelledQueueId(q.queueId);
+            return false;
+          }
+          return true;
+        });
         if (townMusic.queue.length !== before) {
           townMusic.rev += 1;
           emitMusicState();
@@ -711,7 +964,9 @@ window.MasilStandalone = (function () {
         }
       } else if (msg.type === 'music_advance') {
         if (msg.data && msg.data.endedPlayId) {
-          advanceLocalMusic(msg.data.endedPlayId, msg.data.nextPlayId, msg.data.startedAt);
+          if (!advanceLocalMusic(msg.data.endedPlayId, msg.data.nextPlayId, msg.data.startedAt)) {
+            recordEndedPlayId(msg.data.endedPlayId);
+          }
         }
       }
     }
@@ -739,7 +994,11 @@ window.MasilStandalone = (function () {
 
     const heartbeatTimer = setInterval(() => {
       if (closed) return;
-      post('heartbeat', { player: { ...selfState }, house: getSelfHouseMeta() });
+      post('heartbeat', {
+        player: { ...selfState },
+        house: getSelfHouseMeta(),
+        townMusic: (townMusic.current || townMusic.queue.length > 0) ? serializeTownMusicSync(false) : null
+      });
 
       // 18초 이상 응답 없는 상대 정리
       const cutoff = Date.now() - 18000;
@@ -758,7 +1017,10 @@ window.MasilStandalone = (function () {
         const durMs = Math.max(8000, Math.min(900000, (Number(townMusic.current.durationSec) || 240) * 1000 + 4000));
         if (Date.now() - townMusic.current.startedAt > durMs) {
           const endedId = townMusic.current.playId;
-          const nextId = `play-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+          const nextQueued = townMusic.queue[0];
+          const nextId = (nextQueued && nextQueued.queueId)
+            ? `play-${nextQueued.queueId}`
+            : `play-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
           const nextStart = Date.now();
           if (advanceLocalMusic(endedId, nextId, nextStart)) {
             post('music_advance', { endedPlayId: endedId, nextPlayId: nextId, startedAt: nextStart });
@@ -768,7 +1030,8 @@ window.MasilStandalone = (function () {
     }, 4000);
 
     setTimeout(() => {
-      enterRoom(`house:${selfState.id}`, HOUSE_INTERIOR.spawnX, HOUSE_INTERIOR.spawnY);
+      if (closed) return;
+      enterRoom(`house:${selfState.id}`, HOUSE_INTERIOR.spawnX, HOUSE_INTERIOR.spawnY, true);
       post('hello', { player: { ...selfState }, house: getSelfHouseMeta() });
     }, 20);
 
@@ -1078,7 +1341,7 @@ window.MasilStandalone = (function () {
               message: `🎵 ${selfState.nickname}님이 동네 전체에 [${song.title}]을(를) 틀었습니다!`,
               timestamp: Date.now()
             });
-            post('music_play', { track });
+            post('music_play', { track: cloneTrackWithElapsed(track) });
             return;
           }
 
@@ -1111,13 +1374,20 @@ window.MasilStandalone = (function () {
           });
           post('music_reserve', { entry });
         } else if (ev === 'music:cancel_reserve') {
-          const before = townMusic.queue.length;
-          townMusic.queue = townMusic.queue.filter((q) => q.requestedById !== selfState.id);
-          if (townMusic.queue.length !== before) {
+          const cancelledIds = [];
+          townMusic.queue = townMusic.queue.filter((q) => {
+            if (q.requestedById === selfState.id) {
+              recordCancelledQueueId(q.queueId);
+              cancelledIds.push(q.queueId);
+              return false;
+            }
+            return true;
+          });
+          if (cancelledIds.length > 0) {
             townMusic.rev += 1;
             emitMusicState();
             fire('notice', { message: '동네 음악 예약을 취소했습니다.' });
-            post('music_cancel', { userId: selfState.id });
+            post('music_cancel', { userId: selfState.id, queueId: cancelledIds[0] });
           }
         } else if (ev === 'music:duration') {
           if (townMusic.current && payload && townMusic.current.playId === payload.playId) {
@@ -1138,7 +1408,10 @@ window.MasilStandalone = (function () {
             if (townMusic.current.requestedById !== selfState.id && Date.now() - townMusic.current.startedAt < 3000) return;
           }
           const endedId = townMusic.current.playId;
-          const nextId = `play-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+          const nextQueued = townMusic.queue[0];
+          const nextId = (nextQueued && nextQueued.queueId)
+            ? `play-${nextQueued.queueId}`
+            : `play-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
           const nextStart = Date.now();
           if (advanceLocalMusic(endedId, nextId, nextStart)) {
             post('music_advance', { endedPlayId: endedId, nextPlayId: nextId, startedAt: nextStart });

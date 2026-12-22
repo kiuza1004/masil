@@ -315,12 +315,13 @@
       state.socket.disconnect();
     }
 
+    musicPlayer.setUser(user.id);
+    musicPlayer.fetchCatalog(false);
+
     const socket = state.mode === 'standalone'
       ? window.MasilStandalone.createSocket(token, state.channelCode)
       : window.io(state.serverBase || undefined, { auth: { token } });
     state.socket = socket;
-    musicPlayer.setUser(user.id);
-    musicPlayer.fetchCatalog(false);
 
     socket.on('transport:status', ({ status }) => {
       state.transportStatus = status;
@@ -563,8 +564,20 @@
     }
     state.token = null;
     state.user = null;
+    state.roomId = null;
+    state.houseMeta = null;
+    state.houses = [];
+    state.onlineUsers = [];
+    state.townMusic = { rev: 0, current: null, queue: [] };
+    state.moveTarget = null;
+    state.activeAction = null;
+    state.selectedPlayerId = null;
     state.players.clear();
     musicPlayer.resetOnLogout();
+    if (musicMiniBar) {
+      musicMiniBar.classList.add('hidden');
+      musicMiniBar.innerHTML = '';
+    }
     closeModal();
     gameScreen.classList.add('hidden');
     authScreen.classList.remove('hidden');

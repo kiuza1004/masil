@@ -36,7 +36,14 @@ window.MasilMusicPlayer = (function () {
       blockTownMusic: false
     };
 
+    let playGen = 0;
+    let pendingSeekSec = 0;
+    let pendingPlayGen = 0;
+
     function unloadAudio() {
+      playGen += 1;
+      pendingSeekSec = 0;
+      pendingPlayGen = 0;
       try {
         audio.pause();
         audio.removeAttribute('src');
@@ -44,6 +51,19 @@ window.MasilMusicPlayer = (function () {
       } catch (_) { /* ignore */ }
       state.isPlaying = false;
     }
+
+    audio.addEventListener('loadedmetadata', () => {
+      if (pendingPlayGen !== playGen) return;
+      if (Number.isFinite(pendingSeekSec) && pendingSeekSec > 1 && Number.isFinite(audio.duration) && pendingSeekSec < audio.duration - 1) {
+        try { audio.currentTime = pendingSeekSec; } catch (_) { /* ignore */ }
+      }
+      if (state.mode === 'town' && state.townState.current && Number.isFinite(audio.duration)) {
+        emitSocket('music:duration', {
+          playId: state.townState.current.playId,
+          durationSec: Math.round(audio.duration)
+        });
+      }
+    });
 
     function blockKey() {
       return `masil_block_town_music_${state.userId || 'guest'}`;
@@ -126,30 +146,21 @@ window.MasilMusicPlayer = (function () {
 
     function playUrl(url, seekSec) {
       unloadAudio();
+      const gen = playGen;
+      pendingSeekSec = Number(seekSec) || 0;
+      pendingPlayGen = gen;
       state.needsTapToResume = false;
       audio.src = url;
-      const trySeekAndPlay = () => {
-        if (Number.isFinite(seekSec) && seekSec > 1 && Number.isFinite(audio.duration) && seekSec < audio.duration - 1) {
-          try { audio.currentTime = seekSec; } catch (_) { /* ignore */ }
-        }
-      };
-      audio.addEventListener('loadedmetadata', () => {
-        trySeekAndPlay();
-        if (state.mode === 'town' && state.townState.current && Number.isFinite(audio.duration)) {
-          emitSocket('music:duration', {
-            playId: state.townState.current.playId,
-            durationSec: Math.round(audio.duration)
-          });
-        }
-      }, { once: true });
 
       const playPromise = audio.play();
       if (playPromise && typeof playPromise.then === 'function') {
         playPromise.then(() => {
+          if (gen !== playGen) return;
           state.isPlaying = true;
           state.needsTapToResume = false;
           onUpdate(getSnapshot());
         }).catch(() => {
+          if (gen !== playGen) return;
           // 모바일 브라우저 자동재생 제한 시 1회 터치 재개 버튼 표시
           state.isPlaying = false;
           state.needsTapToResume = true;
@@ -304,9 +315,18 @@ window.MasilMusicPlayer = (function () {
     }
 
     function handleTownMusicState(nextState) {
+      const prevCur = state.townState.current;
+      let nextCur = (nextState && nextState.current) ? { ...nextState.current } : null;
+      if (nextCur) {
+        if (prevCur && prevCur.playId === nextCur.playId && Number.isFinite(prevCur.startedAt)) {
+          nextCur.startedAt = prevCur.startedAt;
+        } else if (Number.isFinite(Number(nextCur.elapsedMs))) {
+          nextCur.startedAt = Date.now() - Math.max(0, Number(nextCur.elapsedMs));
+        }
+      }
       state.townState = {
         rev: (nextState && nextState.rev) || 0,
-        current: (nextState && nextState.current) || null,
+        current: nextCur,
         queue: Array.isArray(nextState && nextState.queue) ? nextState.queue.slice() : []
       };
       syncTownPlayback();
@@ -366,11 +386,13 @@ window.MasilMusicPlayer = (function () {
     function resetOnLogout() {
       unloadAudio();
       state.mode = 'idle';
+      state.soloSelectedIds.clear();
       state.soloQueue = [];
       state.soloIndex = 0;
       state.activeTownPlayId = null;
       state.townState = { rev: 0, current: null, queue: [] };
       state.needsTapToResume = false;
+      state.blockTownMusic = false;
       state.userId = null;
       onUpdate(getSnapshot());
     }
