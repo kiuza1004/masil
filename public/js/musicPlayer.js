@@ -7,6 +7,7 @@
  */
 window.MasilMusicPlayer = (function () {
   const { MUSIC_REPO_CONFIG } = window.MasilWorld;
+  const musicStats = window.MasilMusicStats;
   const AUDIO_EXT_RE = /\.(mp3|m4a|ogg|wav|aac|flac)$/i;
 
   function createPlayer(callbacks) {
@@ -33,8 +34,17 @@ window.MasilMusicPlayer = (function () {
       // 동네 전체 음악 상태
       townState: { rev: 0, current: null, queue: [] },
       activeTownPlayId: null,
-      blockTownMusic: false
+      blockTownMusic: false,
+      musicLedger: musicStats ? musicStats.createEmptyLedger() : { hearts: {}, deletedSongs: {} }
     };
+
+    function isSongDeleted(songId) {
+      return Boolean(songId && state.musicLedger && state.musicLedger.deletedSongs && state.musicLedger.deletedSongs[String(songId)]);
+    }
+
+    function getActiveCatalog() {
+      return state.catalog.filter((s) => s && !isSongDeleted(s.id));
+    }
 
     let playGen = 0;
     let pendingSeekSec = 0;
@@ -185,7 +195,7 @@ window.MasilMusicPlayer = (function () {
     function selectAllSongs(selectAll) {
       state.soloSelectedIds.clear();
       if (selectAll) {
-        state.catalog.forEach((s) => state.soloSelectedIds.add(s.id));
+        getActiveCatalog().forEach((s) => state.soloSelectedIds.add(s.id));
       }
       onUpdate(getSnapshot());
     }
@@ -197,7 +207,7 @@ window.MasilMusicPlayer = (function () {
 
     function startSoloPlaylist(customIds) {
       const ids = Array.isArray(customIds) ? new Set(customIds) : state.soloSelectedIds;
-      const list = state.catalog.filter((s) => ids.has(s.id));
+      const list = getActiveCatalog().filter((s) => ids.has(s.id));
       if (list.length === 0) return false;
 
       state.soloQueue = list.slice();
@@ -362,12 +372,38 @@ window.MasilMusicPlayer = (function () {
       }
     });
 
+    function handleMusicLedger(nextLedger) {
+      state.musicLedger = musicStats ? musicStats.cloneLedger(nextLedger) : { hearts: {}, deletedSongs: {} };
+      for (const sid of Array.from(state.soloSelectedIds)) {
+        if (isSongDeleted(sid)) state.soloSelectedIds.delete(sid);
+      }
+      if (state.mode === 'solo' && state.soloQueue.length > 0) {
+        const currentSolo = state.soloQueue[state.soloIndex];
+        state.soloQueue = state.soloQueue.filter((s) => s && !isSongDeleted(s.id));
+        if (state.soloQueue.length === 0) {
+          unloadAudio();
+          state.mode = 'idle';
+          state.soloIndex = 0;
+          syncTownPlayback();
+        } else if (currentSolo && isSongDeleted(currentSolo.id)) {
+          state.soloIndex = state.soloIndex >= state.soloQueue.length ? 0 : state.soloIndex;
+          playUrl(state.soloQueue[state.soloIndex].url, 0);
+        } else if (currentSolo) {
+          const nextIdx = state.soloQueue.findIndex((s) => s.id === currentSolo.id);
+          state.soloIndex = nextIdx >= 0 ? nextIdx : 0;
+        }
+      }
+      onUpdate(getSnapshot());
+    }
+
     function getSnapshot() {
+      const activeCatalog = getActiveCatalog();
       const soloCurrent = state.mode === 'solo' && state.soloQueue[state.soloIndex]
         ? state.soloQueue[state.soloIndex]
         : null;
       return {
-        catalog: state.catalog,
+        catalog: activeCatalog,
+        rawCatalogCount: state.catalog.length,
         catalogLoading: state.catalogLoading,
         catalogError: state.catalogError,
         soloSelectedIds: state.soloSelectedIds,
@@ -379,7 +415,8 @@ window.MasilMusicPlayer = (function () {
         isPlaying: state.isPlaying,
         needsTapToResume: state.needsTapToResume,
         townState: state.townState,
-        blockTownMusic: state.blockTownMusic
+        blockTownMusic: state.blockTownMusic,
+        musicLedger: state.musicLedger
       };
     }
 
@@ -391,6 +428,7 @@ window.MasilMusicPlayer = (function () {
       state.soloIndex = 0;
       state.activeTownPlayId = null;
       state.townState = { rev: 0, current: null, queue: [] };
+      state.musicLedger = musicStats ? musicStats.createEmptyLedger() : { hearts: {}, deletedSongs: {} };
       state.needsTapToResume = false;
       state.blockTownMusic = false;
       state.userId = null;
@@ -410,6 +448,7 @@ window.MasilMusicPlayer = (function () {
       togglePlayPause,
       setTownBlocked,
       handleTownMusicState,
+      handleMusicLedger,
       getSnapshot,
       resetOnLogout
     };

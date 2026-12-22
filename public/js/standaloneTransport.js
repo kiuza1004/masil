@@ -16,23 +16,82 @@ window.MasilStandalone = (function () {
     getLotByIndex
   } = window.MasilWorld;
 
+  const musicStats = window.MasilMusicStats;
+  const ADMIN_ID = (musicStats && musicStats.ADMIN_ID) || 'kss_admin';
+
   const DB_KEY = 'masil_standalone_db_v2';
   const SESSIONS_KEY = 'masil_standalone_sessions_v2';
+  const LEDGER_PREFIX = 'masil_music_ledger_v1_';
   const BROKER_URLS = [
     'wss://broker.emqx.io:8084/mqtt',
     'wss://broker.hivemq.com:8884/mqtt'
   ];
+
+  function ensureAdminAccount(db) {
+    if (!db || !db.users) return false;
+    let changed = false;
+    const existing = db.users[ADMIN_ID];
+    const adminHash = simpleHash('kim3044');
+    if (!existing) {
+      const usedLots = new Set(Object.values(db.users).map((u) => u.house && u.house.lotIndex));
+      let lotIndex = hashLotIndex(ADMIN_ID);
+      let guard = 0;
+      while (usedLots.has(lotIndex) && guard < 24) {
+        lotIndex = (lotIndex + 1) % 24;
+        guard += 1;
+      }
+      const lot = getLotByIndex(lotIndex);
+      db.users[ADMIN_ID] = {
+        id: ADMIN_ID,
+        nickname: '마실 관리자',
+        role: 'admin',
+        pwHash: adminHash,
+        avatar: {
+          skin: '#f6d1b8',
+          hair: '#212529',
+          shirt: '#4a90d9',
+          pants: '#3a4a63',
+          accessory: 'cap'
+        },
+        house: {
+          lotIndex,
+          address: lot.address,
+          title: '관리자의 집',
+          roofColor: ROOF_PALETTE[lotIndex % ROOF_PALETTE.length],
+          wallpaperId: 'cream',
+          isOpen: true,
+          welcomeMessage: '마실 관리자 공간입니다.'
+        }
+      };
+      if (!Array.isArray(db.houseGuestbooks[ADMIN_ID])) {
+        db.houseGuestbooks[ADMIN_ID] = [];
+      }
+      changed = true;
+    } else {
+      if (existing.role !== 'admin') {
+        existing.role = 'admin';
+        changed = true;
+      }
+      if (existing.pwHash !== adminHash) {
+        existing.pwHash = adminHash;
+        changed = true;
+      }
+    }
+    return changed;
+  }
 
   function loadDb() {
     try {
       const raw = localStorage.getItem(DB_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        return {
+        const loaded = {
           users: parsed.users || {},
           townGuestbook: Array.isArray(parsed.townGuestbook) ? parsed.townGuestbook : [],
           houseGuestbooks: parsed.houseGuestbooks || {}
         };
+        if (ensureAdminAccount(loaded)) saveDb(loaded);
+        return loaded;
       }
     } catch (_) { /* ignore */ }
     const init = {
@@ -48,8 +107,25 @@ window.MasilStandalone = (function () {
       ],
       houseGuestbooks: {}
     };
+    ensureAdminAccount(init);
     saveDb(init);
     return init;
+  }
+
+  function loadMusicLedger(channelName) {
+    try {
+      const raw = localStorage.getItem(`${LEDGER_PREFIX}${channelName}`);
+      if (raw) {
+        return musicStats.cloneLedger(JSON.parse(raw));
+      }
+    } catch (_) { /* ignore */ }
+    return musicStats.createEmptyLedger();
+  }
+
+  function saveMusicLedger(channelName, ledger) {
+    try {
+      localStorage.setItem(`${LEDGER_PREFIX}${channelName}`, JSON.stringify(ledger));
+    } catch (_) { /* ignore */ }
   }
 
   function saveDb(db) {
@@ -89,6 +165,7 @@ window.MasilStandalone = (function () {
     return {
       id: u.id,
       nickname: u.nickname,
+      role: (u.id === ADMIN_ID || u.role === 'admin') ? 'admin' : 'user',
       avatar: { ...u.avatar },
       house: {
         ...u.house,
@@ -226,11 +303,36 @@ window.MasilStandalone = (function () {
     let mqttClient = null;
     let closed = false;
     const townMusic = { rev: 0, current: null, queue: [] };
+    const musicLedger = loadMusicLedger(channelName);
     const endedPlayIds = new Set();
     const endedPlayIdList = [];
     const cancelledQueueIds = new Set();
     const cancelledQueueIdList = [];
     let lastMusicSyncSentAt = 0;
+
+    function emitMusicLedger() {
+      fire('music:ledger', musicStats.cloneLedger(musicLedger));
+    }
+
+    function pruneDeletedFromTownMusic() {
+      const deleted = musicLedger.deletedSongs || {};
+      const beforeLen = townMusic.queue.length;
+      townMusic.queue = townMusic.queue.filter((q) => !q || !q.song || !deleted[q.song.id]);
+      let queueChanged = townMusic.queue.length !== beforeLen;
+      if (townMusic.current && townMusic.current.song && deleted[townMusic.current.song.id]) {
+        const endedId = townMusic.current.playId;
+        const nextQueued = townMusic.queue[0];
+        const nextId = (nextQueued && nextQueued.queueId)
+          ? `play-${nextQueued.queueId}`
+          : `play-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        advanceLocalMusic(endedId, nextId, Date.now());
+        queueChanged = false;
+      }
+      if (queueChanged) {
+        townMusic.rev += 1;
+        emitMusicState();
+      }
+    }
 
     function recordEndedPlayId(playId) {
       if (!playId || endedPlayIds.has(playId)) return false;
@@ -729,13 +831,23 @@ window.MasilStandalone = (function () {
           post('hello_ack', {
             player: { ...selfState },
             house: getSelfHouseMeta(),
-            townMusic: serializeTownMusicSync(false)
+            townMusic: serializeTownMusicSync(false),
+            musicLedger: (Object.keys(musicLedger.hearts).length > 0 || Object.keys(musicLedger.deletedSongs).length > 0)
+              ? musicStats.cloneLedger(musicLedger)
+              : null
           });
-        } else if ((msg.type === 'hello_ack' || msg.type === 'heartbeat') && msg.data && msg.data.townMusic) {
-          reconcileTownMusic(msg.data.townMusic, {
-            notifyIfReplaced: true,
-            replyOnStale: msg.type === 'heartbeat'
-          });
+        } else if ((msg.type === 'hello_ack' || msg.type === 'heartbeat') && msg.data) {
+          if (msg.data.townMusic) {
+            reconcileTownMusic(msg.data.townMusic, {
+              notifyIfReplaced: true,
+              replyOnStale: msg.type === 'heartbeat'
+            });
+          }
+          if (msg.data.musicLedger && musicStats.mergeMusicLedger(musicLedger, msg.data.musicLedger)) {
+            saveMusicLedger(channelName, musicLedger);
+            pruneDeletedFromTownMusic();
+            emitMusicLedger();
+          }
         }
         emitOnline();
       } else if (msg.type === 'bye') {
@@ -914,6 +1026,42 @@ window.MasilStandalone = (function () {
           const isDj = Boolean(townMusic.current && townMusic.current.requestedById === selfState.id);
           broadcastTownMusicSync(isDj);
         }
+        if (msg.data && msg.data.wantLedger && (Object.keys(musicLedger.hearts).length > 0 || Object.keys(musicLedger.deletedSongs).length > 0)) {
+          post('music_ledger_sync', { ledger: musicStats.cloneLedger(musicLedger) });
+        }
+      } else if (msg.type === 'music_ledger_sync') {
+        if (msg.data && msg.data.ledger && musicStats.mergeMusicLedger(musicLedger, msg.data.ledger)) {
+          saveMusicLedger(channelName, musicLedger);
+          pruneDeletedFromTownMusic();
+          emitMusicLedger();
+        }
+      } else if (msg.type === 'music_heart') {
+        const dKey = msg.data && msg.data.dateKey;
+        const vote = msg.data && msg.data.vote;
+        const fromUid = sanitizeId(msg.fromId);
+        if (dKey && vote && fromUid) {
+          const patch = { hearts: { [dKey]: { [fromUid]: vote } } };
+          if (musicStats.mergeMusicLedger(musicLedger, patch)) {
+            saveMusicLedger(channelName, musicLedger);
+            emitMusicLedger();
+          }
+        }
+      } else if (msg.type === 'music_delete') {
+        const del = msg.data && msg.data.deleted;
+        if (msg.fromId === ADMIN_ID && del && del.songId) {
+          const patch = { deletedSongs: { [del.songId]: { ...del, deletedBy: ADMIN_ID } } };
+          if (musicStats.mergeMusicLedger(musicLedger, patch)) {
+            saveMusicLedger(channelName, musicLedger);
+            pruneDeletedFromTownMusic();
+            emitMusicLedger();
+            fire('chat:message', {
+              id: `del-${now}-${del.songId}`,
+              kind: 'system',
+              message: `🗑️ 관리자가 [${del.title || del.songId}] 곡을 음악방에서 삭제했습니다.`,
+              timestamp: now
+            });
+          }
+        }
       } else if (msg.type === 'music_reserve') {
         const entry = msg.data && msg.data.entry;
         if (!entry || !entry.song) return;
@@ -1037,6 +1185,7 @@ window.MasilStandalone = (function () {
     setTimeout(() => {
       if (closed) return;
       enterRoom(`house:${selfState.id}`, HOUSE_INTERIOR.spawnX, HOUSE_INTERIOR.spawnY, true);
+      emitMusicLedger();
       post('hello', { player: { ...selfState }, house: getSelfHouseMeta() });
     }, 20);
 
@@ -1324,6 +1473,10 @@ window.MasilStandalone = (function () {
             fire('notice', { message: '유효하지 않은 음원 주소입니다.' });
             return;
           }
+          if (musicLedger.deletedSongs && musicLedger.deletedSongs[song.id]) {
+            fire('notice', { message: '관리자에 의해 삭제된 음악입니다.' });
+            return;
+          }
           const durationSec = Number.isFinite(Number(payload && payload.durationSec))
             ? Math.max(5, Math.min(900, Math.round(Number(payload.durationSec))))
             : 240;
@@ -1422,11 +1575,67 @@ window.MasilStandalone = (function () {
             post('music_advance', { endedPlayId: endedId, nextPlayId: nextId, startedAt: nextStart });
           }
         } else if (ev === 'music:request_sync') {
+          emitMusicLedger();
           if (!townMusic.current) {
-            post('music_sync_req', {});
+            post('music_sync_req', { wantLedger: true });
           } else {
             emitMusicState();
           }
+        } else if (ev === 'music:give_heart') {
+          const song = sanitizeSong(payload && payload.song);
+          if (!song) {
+            fire('notice', { message: '유효하지 않은 음악 정보입니다.' });
+            return;
+          }
+          if (musicLedger.deletedSongs && musicLedger.deletedSongs[song.id]) {
+            fire('notice', { message: '이미 삭제된 음악에는 하트를 줄 수 없습니다.' });
+            return;
+          }
+          const todayKey = musicStats.getKstDateKey();
+          if (!musicLedger.hearts[todayKey]) musicLedger.hearts[todayKey] = {};
+          const existing = musicLedger.hearts[todayKey][selfState.id];
+          if (existing) {
+            fire('notice', {
+              message: `오늘(1일 1회)은 이미 [${existing.songTitle || existing.songId}]에 하트를 주셨습니다. (내일 0시에 초기화)`
+            });
+            return;
+          }
+          const vote = {
+            songId: song.id,
+            songTitle: String(song.title || song.id).slice(0, 80),
+            userName: selfState.nickname,
+            givenAt: Date.now()
+          };
+          musicLedger.hearts[todayKey][selfState.id] = vote;
+          saveMusicLedger(channelName, musicLedger);
+          emitMusicLedger();
+          post('music_heart', { dateKey: todayKey, vote });
+          fire('notice', { message: `💖 [${vote.songTitle}]에 오늘의 하트를 보냈습니다!` });
+        } else if (ev === 'music:delete_song') {
+          if (selfUser.role !== 'admin' && selfState.id !== ADMIN_ID) {
+            fire('notice', { message: '관리자(kss_admin) 권한이 필요합니다.' });
+            return;
+          }
+          const rawSong = payload && payload.song;
+          if (!rawSong || !rawSong.id) return;
+          const deleted = {
+            songId: String(rawSong.id),
+            file: String(rawSong.file || ''),
+            title: String(rawSong.title || rawSong.id).trim().slice(0, 80),
+            deletedAt: Date.now(),
+            deletedBy: ADMIN_ID
+          };
+          musicLedger.deletedSongs[deleted.songId] = deleted;
+          saveMusicLedger(channelName, musicLedger);
+          pruneDeletedFromTownMusic();
+          emitMusicLedger();
+          post('music_delete', { deleted });
+          fire('chat:message', {
+            id: `del-${Date.now()}-${deleted.songId}`,
+            kind: 'system',
+            message: `🗑️ 관리자가 [${deleted.title}] 곡을 음악방에서 삭제했습니다.`,
+            timestamp: Date.now()
+          });
         }
       },
       disconnect() {

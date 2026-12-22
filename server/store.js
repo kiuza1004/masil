@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { getLotByIndex, ROOF_PALETTE, WALLPAPER_PALETTE } = require('./world');
+const musicStats = require('../public/js/musicStats');
 
 const DATA_DIR = path.join(__dirname, '..', 'data');
 const DB_PATH = path.join(DATA_DIR, 'db.json');
@@ -28,7 +29,8 @@ function createEmptyDb() {
         createdAt: new Date().toISOString()
       }
     ],
-    houseGuestbooks: {}
+    houseGuestbooks: {},
+    musicLedger: musicStats.createEmptyLedger()
   };
 }
 
@@ -36,6 +38,46 @@ class Store {
   constructor() {
     this.sessions = new Map(); // token -> userId
     this.db = this._load();
+    this._ensureAdminAccount();
+  }
+
+  _ensureAdminAccount() {
+    const adminId = musicStats.ADMIN_ID;
+    const existing = this.db.users[adminId];
+    if (existing) {
+      if (existing.role !== 'admin') {
+        existing.role = 'admin';
+        this._save();
+      }
+      return;
+    }
+    const usedLots = new Set(Object.values(this.db.users).map((u) => u.house.lotIndex));
+    let lotIndex = 0;
+    while (usedLots.has(lotIndex)) {
+      lotIndex += 1;
+    }
+    const lot = getLotByIndex(lotIndex);
+    const { salt, hash } = this._hashPassword('kim3044');
+    this.db.users[adminId] = {
+      id: adminId,
+      nickname: '마실 관리자',
+      role: 'admin',
+      salt,
+      passwordHash: hash,
+      avatar: { ...AVATAR_DEFAULTS, accessory: 'cap' },
+      house: {
+        lotIndex,
+        address: lot.address,
+        title: '관리자의 집',
+        roofColor: ROOF_PALETTE[lotIndex % ROOF_PALETTE.length],
+        wallpaperId: WALLPAPER_PALETTE[0].id,
+        isOpen: true,
+        welcomeMessage: '마실 관리자 공간입니다.'
+      },
+      createdAt: new Date().toISOString()
+    };
+    this.db.houseGuestbooks[adminId] = this.db.houseGuestbooks[adminId] || [];
+    this._save();
   }
 
   _load() {
@@ -53,7 +95,8 @@ class Store {
       return {
         users: parsed.users || {},
         townGuestbook: Array.isArray(parsed.townGuestbook) ? parsed.townGuestbook : [],
-        houseGuestbooks: parsed.houseGuestbooks || {}
+        houseGuestbooks: parsed.houseGuestbooks || {},
+        musicLedger: musicStats.cloneLedger(parsed.musicLedger)
       };
     } catch (err) {
       console.error('[Store] DB load failed, creating backup and empty DB:', err.message);
@@ -193,12 +236,79 @@ class Store {
     return {
       id: user.id,
       nickname: user.nickname,
+      role: (user.id === musicStats.ADMIN_ID || user.role === 'admin') ? 'admin' : 'user',
       avatar: { ...user.avatar },
       house: {
         ...user.house,
         lot: getLotByIndex(user.house.lotIndex)
       }
     };
+  }
+
+  getMusicLedger() {
+    return musicStats.cloneLedger(this.db.musicLedger);
+  }
+
+  isSongDeleted(songId) {
+    return Boolean(songId && this.db.musicLedger && this.db.musicLedger.deletedSongs && this.db.musicLedger.deletedSongs[String(songId)]);
+  }
+
+  giveMusicHeart({ userId, song, nowTs }) {
+    const cleanUid = this.sanitizeId(userId);
+    const user = this.db.users[cleanUid];
+    if (!user) return { error: '유효하지 않은 사용자입니다.' };
+    if (!song || !song.id) return { error: '유효하지 않은 음악 정보입니다.' };
+
+    const songId = String(song.id);
+    if (this.isSongDeleted(songId)) {
+      return { error: '이미 삭제된 음악에는 하트를 줄 수 없습니다.' };
+    }
+
+    const ts = Number.isFinite(Number(nowTs)) ? Number(nowTs) : Date.now();
+    const dateKey = musicStats.getKstDateKey(ts);
+    if (!this.db.musicLedger.hearts[dateKey]) {
+      this.db.musicLedger.hearts[dateKey] = {};
+    }
+    const existing = this.db.musicLedger.hearts[dateKey][cleanUid];
+    if (existing) {
+      return {
+        error: `오늘(1일 1회)은 이미 [${existing.songTitle || existing.songId}]에 하트를 주셨습니다. (내일 0시에 초기화)`,
+        alreadyUsed: true,
+        existing
+      };
+    }
+
+    const vote = {
+      songId,
+      songTitle: String(song.title || songId).trim().slice(0, 80),
+      userName: user.nickname,
+      givenAt: ts
+    };
+    this.db.musicLedger.hearts[dateKey][cleanUid] = vote;
+    this._save();
+    return { ok: true, dateKey, vote, ledger: this.getMusicLedger() };
+  }
+
+  deleteMusicSong({ userId, song }) {
+    const cleanUid = this.sanitizeId(userId);
+    const user = this.db.users[cleanUid];
+    if (!user || (user.id !== musicStats.ADMIN_ID && user.role !== 'admin')) {
+      return { error: '관리자(kss_admin) 권한이 필요합니다.' };
+    }
+    if (!song || !song.id) {
+      return { error: '삭제할 음악 정보가 올바르지 않습니다.' };
+    }
+    const songId = String(song.id);
+    const deleted = {
+      songId,
+      file: String(song.file || ''),
+      title: String(song.title || songId).trim().slice(0, 80),
+      deletedAt: Date.now(),
+      deletedBy: user.id
+    };
+    this.db.musicLedger.deletedSongs[songId] = deleted;
+    this._save();
+    return { ok: true, deleted, ledger: this.getMusicLedger() };
   }
 
   getAllHouses() {

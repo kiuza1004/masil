@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'masil-v8';
+const CACHE_NAME = 'masil-v9';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -10,6 +10,7 @@ const CORE_ASSETS = [
   './js/worldData.js',
   './js/joystick.js',
   './js/renderer.js',
+  './js/musicStats.js',
   './js/musicPlayer.js',
   './js/mqttMini.js',
   './js/standaloneTransport.js',

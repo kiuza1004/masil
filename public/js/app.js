@@ -8,6 +8,7 @@
     DRIVING_SCHOOL_URL,
     ARCADE_INTERIOR,
     MUSIC_ROOM_INTERIOR,
+    MUSIC_REPO_CONFIG,
     PUBLIC_INTERIORS,
     WALLPAPER_MAP,
     ROOF_PALETTE,
@@ -15,10 +16,13 @@
     SHIRT_COLORS,
     ACCESSORIES
   } = window.MasilWorld;
+  const musicStats = window.MasilMusicStats;
 
   const TOKEN_KEY = 'masil_auth_token_v1';
   const SERVER_URL_KEY = 'masil_server_url_v1';
   const CHANNEL_KEY = 'masil_channel_code_v1';
+  const ADMIN_PAT_KEY = 'masil_admin_gh_pat_v1';
+  const STAT_ANNOUNCE_DAY_KEY = 'masil_stat_announced_day_v1';
 
   // DOM 요소
   const modeBadge = document.getElementById('modeBadge');
@@ -92,7 +96,8 @@
     pendingDrivingPractice: false,
     pendingArcadeMachine: null,
     pendingMusicModal: false,
-    musicModalTab: 'solo', // 'solo' | 'town'
+    musicModalTab: 'solo', // 'solo' | 'town' | 'stats' | 'admin'
+    statsViewMode: 'announced', // 'announced' | 'live'
     musicModalOpen: false,
     townMusic: { rev: 0, current: null, queue: [] },
     canvasDragging: false,
@@ -555,6 +560,12 @@
       musicPlayer.handleTownMusicState(musicState);
     });
 
+    socket.on('music:ledger', (ledger) => {
+      musicPlayer.handleMusicLedger(ledger);
+    });
+
+    checkMidnightStatsRollover();
+
     if (!state.loopRunning) {
       state.loopRunning = true;
       requestAnimationFrame(gameLoop);
@@ -578,6 +589,8 @@
     state.moveTarget = null;
     state.activeAction = null;
     state.selectedPlayerId = null;
+    state.musicModalTab = 'solo';
+    state.statsViewMode = 'announced';
     state.players.clear();
     musicPlayer.resetOnLogout();
     if (musicMiniBar) {
@@ -605,9 +618,11 @@
     if (btnMusicRoomOpen) btnMusicRoomOpen.classList.toggle('hidden', !isMusicRoom);
     btnHouseSettings.classList.toggle('hidden', !isMyHouse);
 
-    const netTag = state.mode === 'server'
+    const netBaseTag = state.mode === 'server'
       ? '🟢 서버'
       : (state.transportStatus === 'connected' ? '🟢 온라인' : '🟡 연결 중');
+    const isAdminUser = Boolean(state.user && (state.user.role === 'admin' || state.user.id === (musicStats && musicStats.ADMIN_ID)));
+    const netTag = isAdminUser ? `${netBaseTag} · 👑 관리자` : netBaseTag;
     const townPeerCount = state.onlineUsers.filter((u) => u.id !== state.user.id && u.roomId === 'town').length;
 
     if (isTown) {
@@ -1073,6 +1088,97 @@
     });
   }
 
+  function isUserAdmin() {
+    return Boolean(state.user && (state.user.role === 'admin' || state.user.id === (musicStats && musicStats.ADMIN_ID)));
+  }
+
+  function checkMidnightStatsRollover() {
+    if (!musicStats || !state.user || state.mode !== 'standalone') return;
+    const now = Date.now();
+    const kst = musicStats.toKstParts(now);
+    const prevDay = localStorage.getItem(STAT_ANNOUNCE_DAY_KEY);
+    if (!prevDay) {
+      localStorage.setItem(STAT_ANNOUNCE_DAY_KEY, kst.dateKey);
+      return;
+    }
+    if (prevDay === kst.dateKey) return;
+    localStorage.setItem(STAT_ANNOUNCE_DAY_KEY, kst.dateKey);
+
+    const snap = musicPlayer.getSnapshot();
+    const stats = musicStats.buildStatsSnapshot(snap.musicLedger, snap.catalog, now);
+    const topTitle = (period) => {
+      const top = period.items && period.items[0];
+      return top ? `1위 [${top.title}] (♥ ${top.hearts})` : '하트를 받은 곡 없음';
+    };
+    appendChatItem({
+      kind: 'system',
+      message: `📊 [일간 음악 TOP 10 발표] ${stats.announced.daily.startKey} 기준 · ${topTitle(stats.announced.daily)}`
+    });
+    if (kst.dayOfWeek === 1) {
+      appendChatItem({
+        kind: 'system',
+        message: `📆 [주간 음악 TOP 10 발표] ${stats.announced.weekly.startKey}~${stats.announced.weekly.endKey} 기준 · ${topTitle(stats.announced.weekly)}`
+      });
+    }
+    if (kst.day === 1) {
+      appendChatItem({
+        kind: 'system',
+        message: `🗓️ [월간 음악 TOP 10 발표] ${stats.announced.monthly.startKey.slice(0, 7)} 기준 · ${topTitle(stats.announced.monthly)}`
+      });
+    }
+    if (state.musicModalOpen && state.musicModalTab === 'stats') {
+      renderMusicRoomModalContent(musicPlayer.getSnapshot());
+    }
+  }
+
+  setInterval(checkMidnightStatsRollover, 30000);
+
+  async function deleteFileFromMusicRepoIfConfigured(song) {
+    const pat = (localStorage.getItem(ADMIN_PAT_KEY) || '').trim();
+    if (!pat || !song || !song.file || !MUSIC_REPO_CONFIG) return { skipped: true };
+
+    const encodedPath = song.file.split('/').map(encodeURIComponent).join('/');
+    const apiBase = `https://api.github.com/repos/${MUSIC_REPO_CONFIG.owner}/${MUSIC_REPO_CONFIG.repo}/contents/${encodedPath}`;
+    try {
+      const infoRes = await fetch(apiBase, {
+        headers: {
+          Authorization: `Bearer ${pat}`,
+          Accept: 'application/vnd.github+json'
+        }
+      });
+      if (!infoRes.ok) {
+        return { ok: false, message: `GitHub 파일 조회 실패 (${infoRes.status})` };
+      }
+      const info = await infoRes.json();
+      const delRes = await fetch(apiBase, {
+        method: 'DELETE',
+        headers: {
+          Authorization: `Bearer ${pat}`,
+          Accept: 'application/vnd.github+json',
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          message: `Admin remove low-popularity song: ${song.title || song.file}`,
+          sha: info.sha
+        })
+      });
+      if (!delRes.ok) {
+        return { ok: false, message: `GitHub 삭제 실패 (${delRes.status})` };
+      }
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, message: err && err.message ? err.message : 'GitHub 통신 오류' };
+    }
+  }
+
+  function renderSongHeartBtn(song, popularityMap, todayHeart) {
+    const count = (popularityMap[song.id] && popularityMap[song.id].hearts) || 0;
+    const isMineToday = Boolean(todayHeart && todayHeart.songId === song.id);
+    const usedElsewhere = Boolean(todayHeart && !isMineToday);
+    const icon = isMineToday ? '❤️' : (count > 0 ? '♥' : '🤍');
+    return `<button class="heart-btn ${isMineToday ? 'mine' : ''} ${usedElsewhere ? 'used' : ''}" data-heart-song="${escapeHtml(song.id)}" type="button" title="하루 1번 1곡 하트 주기">${icon} ${count}</button>`;
+  }
+
   function openMusicRoomModal() {
     state.musicModalOpen = true;
     openModal('<div id="musicModalBody"></div>');
@@ -1083,23 +1189,41 @@
 
   function renderMusicRoomModalContent(snap) {
     if (!state.musicModalOpen || !state.user) return;
-    const isSoloTab = state.musicModalTab === 'solo';
+    const isAdmin = isUserAdmin();
+    if (state.musicModalTab === 'admin' && !isAdmin) {
+      state.musicModalTab = 'solo';
+    }
+    const tab = state.musicModalTab;
+    const isSoloTab = tab === 'solo';
+    const isTownTab = tab === 'town';
+    const isStatsTab = tab === 'stats';
+    const isAdminTab = tab === 'admin' && isAdmin;
+
     const townCur = snap.townState && snap.townState.current;
     const townQueue = (snap.townState && snap.townState.queue) || [];
     const isSelfDj = Boolean(townCur && townCur.requestedById === state.user.id);
     const selfReserve = townQueue.find((q) => q.requestedById === state.user.id);
 
+    const ledger = snap.musicLedger || (musicStats ? musicStats.createEmptyLedger() : { hearts: {}, deletedSongs: {} });
+    const stats = musicStats
+      ? musicStats.buildStatsSnapshot(ledger, snap.catalog, Date.now())
+      : { todayKey: '', announced: {}, live: {}, popularityBySongId: {} };
+    const popularityMap = stats.popularityBySongId || {};
+    const todayHeart = musicStats ? musicStats.getUserTodayHeart(ledger, state.user.id, Date.now()) : null;
+
     const headerHtml = `
       <div class="modal-header">
-        <h3>🎵 마실 음악방</h3>
+        <h3>🎵 마실 음악방 ${isAdmin ? '<span class="admin-badge">👑 관리자</span>' : ''}</h3>
         <div style="display:flex;gap:6px;align-items:center;">
           <button class="btn btn-ghost btn-sm" id="btnRefreshCatalog" type="button">↻ 목록 갱신</button>
           <button class="modal-close" data-close-modal type="button">✕</button>
         </div>
       </div>
       <div class="music-tabs">
-        <button class="music-tab ${isSoloTab ? 'active' : ''}" id="tabMusicSolo" type="button">🎧 혼자 순차듣기</button>
-        <button class="music-tab ${!isSoloTab ? 'active' : ''}" id="tabMusicTown" type="button">📢 동네 전체 방송</button>
+        <button class="music-tab ${isSoloTab ? 'active' : ''}" id="tabMusicSolo" type="button">🎧 혼자듣기</button>
+        <button class="music-tab ${isTownTab ? 'active' : ''}" id="tabMusicTown" type="button">📢 동네방송</button>
+        <button class="music-tab ${isStatsTab ? 'active' : ''}" id="tabMusicStats" type="button">❤️ 인기차트</button>
+        ${isAdmin ? `<button class="music-tab ${isAdminTab ? 'active' : ''}" id="tabMusicAdmin" type="button">👑 관리</button>` : ''}
       </div>
     `;
 
@@ -1108,8 +1232,114 @@
       bodyHtml = '<p style="text-align:center;color:var(--muted);font-size:13px;">masil-music 목록을 불러오는 중입니다...</p>';
     } else if (snap.catalogError && snap.catalog.length === 0) {
       bodyHtml = `<p style="color:#c93b2b;font-size:13px;">${escapeHtml(snap.catalogError)}</p>`;
+    } else if (isStatsTab) {
+      const isLive = state.statsViewMode === 'live';
+      const setToRender = isLive ? stats.live : stats.announced;
+      const heartBanner = todayHeart
+        ? `💖 오늘(${escapeHtml(stats.todayKey)}) 하트 완료: <strong>${escapeHtml(todayHeart.songTitle || todayHeart.songId)}</strong> · 내일 00:00 초기화`
+        : `🤍 오늘(${escapeHtml(stats.todayKey)}) 1곡을 골라 하트를 줄 수 있습니다 (1일 1회)`;
+
+      const renderChartBlock = (emoji, heading, subHeading, items) => {
+        const rows = (items && items.length > 0)
+          ? items.map((item) => `
+            <div class="list-card" style="padding:8px 10px;">
+              <div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1;">
+                <span class="rank-badge ${item.rank <= 3 ? 'top3' : ''}">${item.rank}위</span>
+                <span class="song-title-ellipsis">${escapeHtml(item.title)}</span>
+              </div>
+              <span class="heart-pill">❤️ ${item.hearts}</span>
+            </div>
+          `).join('')
+          : '<p style="margin:4px 0 0;font-size:12px;color:var(--muted);">집계된 하트가 없습니다. (하트를 못 받은 곡은 제외됩니다)</p>';
+
+        return `
+          <div class="chart-card">
+            <div class="chart-card-head">
+              <strong>${emoji} ${escapeHtml(heading)}</strong>
+              <span>${escapeHtml(subHeading)}</span>
+            </div>
+            <div class="list-stack" style="gap:6px;">${rows}</div>
+          </div>
+        `;
+      };
+
+      bodyHtml = `
+        <div class="list-card" style="background:#fff4f6;border-color:#f5c2cf;margin-bottom:10px;">
+          <span style="font-size:12px;line-height:1.4;">${heartBanner}</span>
+        </div>
+
+        <div style="display:flex;gap:6px;margin-bottom:10px;">
+          <button class="btn btn-sm ${!isLive ? 'btn-primary' : 'btn-ghost'}" style="flex:1;" id="btnStatsAnnounced" type="button">📢 공식 발표 통계 (0시 기준)</button>
+          <button class="btn btn-sm ${isLive ? 'btn-primary' : 'btn-ghost'}" style="flex:1;" id="btnStatsLive" type="button">🔥 실시간 진행 현황</button>
+        </div>
+
+        <div style="max-height:300px;overflow-y:auto;display:flex;flex-direction:column;gap:10px;">
+          ${renderChartBlock(
+            '📅',
+            setToRender.daily.title,
+            isLive ? '오늘 00:00~현재 진행 중 (하트 0곡 제외)' : setToRender.daily.scheduleLabel,
+            setToRender.daily.items
+          )}
+          ${renderChartBlock(
+            '📆',
+            setToRender.weekly.title,
+            isLive ? '이번 주 월요일~현재 진행 중 (하트 0곡 제외)' : setToRender.weekly.scheduleLabel,
+            setToRender.weekly.items
+          )}
+          ${renderChartBlock(
+            '🗓️',
+            setToRender.monthly.title,
+            isLive ? '이번 달 1일~현재 진행 중 (하트 0곡 제외)' : setToRender.monthly.scheduleLabel,
+            setToRender.monthly.items
+          )}
+        </div>
+      `;
     } else if (snap.catalog.length === 0) {
       bodyHtml = '<p style="color:var(--muted);font-size:13px;">등록된 곡이 없습니다. masil-music 저장소에 MP3를 올려주세요.</p>';
+    } else if (isAdminTab) {
+      const deletedCount = Object.keys(ledger.deletedSongs || {}).length;
+      const savedPat = localStorage.getItem(ADMIN_PAT_KEY) || '';
+      const sortedLowPop = snap.catalog.slice().sort((a, b) => {
+        const ha = (popularityMap[a.id] && popularityMap[a.id].hearts) || 0;
+        const hb = (popularityMap[b.id] && popularityMap[b.id].hearts) || 0;
+        if (ha !== hb) return ha - hb;
+        return String(a.title).localeCompare(String(b.title), 'ko');
+      });
+
+      const adminRowsHtml = sortedLowPop.map((s) => {
+        const hearts = (popularityMap[s.id] && popularityMap[s.id].hearts) || 0;
+        return `
+          <div class="list-card">
+            <div class="list-card-meta" style="min-width:0;flex:1;">
+              <span class="song-title-ellipsis">🎵 ${escapeHtml(s.title)}</span>
+              <span class="list-card-sub">누적 인기도: ${hearts === 0 ? '🤍 0하트 (인기도 낮음)' : `❤️ ${hearts}하트`}</span>
+            </div>
+            <button class="btn btn-danger btn-sm" data-admin-delete="${escapeHtml(s.id)}" type="button">🗑️ 삭제</button>
+          </div>
+        `;
+      }).join('');
+
+      bodyHtml = `
+        <div class="list-card" style="background:#eef5ff;border-color:#bfd7f6;margin-bottom:10px;">
+          <div class="list-card-meta">
+            <span class="list-card-title">👑 관리자 음악 정리 (kss_admin)</span>
+            <span class="list-card-sub">하트(인기도)가 낮은 곡부터 표시됩니다 · 현재 ${snap.catalog.length}곡 (삭제됨 ${deletedCount}곡)</span>
+          </div>
+        </div>
+
+        <details style="margin-bottom:10px;background:#f7f3eb;border:1px solid var(--border);border-radius:12px;padding:8px 10px;">
+          <summary style="font-size:12px;font-weight:700;cursor:pointer;">⚙️ GitHub 저장소 MP3 영구 삭제 연동 (선택 · 무료)</summary>
+          <p style="margin:6px 0;font-size:11px;color:var(--muted);line-height:1.4;">
+            토큰 없이도 마실 음악방 목록에서는 즉시 삭제됩니다. GitHub(<code>masil-music</code>) 원격 MP3 파일까지 함께 삭제하려면 관리자 개인 토큰(이 기기 브라우저에만 저장)을 입력하세요.
+          </p>
+          <div style="display:flex;gap:6px;">
+            <input id="inputAdminGhPat" type="password" value="${escapeHtml(savedPat)}" placeholder="GitHub Token (선택)" style="flex:1;min-width:0;padding:6px 8px;border:1px solid var(--border);border-radius:8px;font-size:12px;">
+            <button class="btn btn-primary btn-sm" id="btnSaveAdminPat" type="button">저장</button>
+          </div>
+        </details>
+
+        <div class="list-stack" style="max-height:245px;overflow-y:auto;">${adminRowsHtml}</div>
+      `;
     } else if (isSoloTab) {
       const selectedCount = snap.soloSelectedIds.size;
       const listHtml = snap.catalog.map((s) => {
@@ -1121,7 +1351,10 @@
               <input type="checkbox" data-solo-check="${escapeHtml(s.id)}" ${checked ? 'checked' : ''}>
               <span class="song-title-ellipsis">${isNow ? '▶ ' : ''}${escapeHtml(s.title)}</span>
             </label>
-            <button class="btn btn-ghost btn-sm" data-solo-one="${escapeHtml(s.id)}" type="button">바로 듣기</button>
+            <div style="display:flex;gap:4px;align-items:center;flex-shrink:0;">
+              ${renderSongHeartBtn(s, popularityMap, todayHeart)}
+              <button class="btn btn-ghost btn-sm" data-solo-one="${escapeHtml(s.id)}" type="button">듣기</button>
+            </div>
           </div>
         `;
       }).join('');
@@ -1174,7 +1407,10 @@
         return `
           <div class="list-card">
             <span class="song-title-ellipsis" style="flex:1;">🎵 ${escapeHtml(s.title)}</span>
-            ${actionBtn}
+            <div style="display:flex;gap:4px;align-items:center;flex-shrink:0;">
+              ${renderSongHeartBtn(s, popularityMap, todayHeart)}
+              ${actionBtn}
+            </div>
           </div>
         `;
       }).join('');
@@ -1206,7 +1442,7 @@
         <div style="font-size:12px;font-weight:800;color:var(--muted);margin-bottom:4px;">📅 예약 대기열 (${townQueue.length}곡 · 1인 1곡 예약)</div>
         <div class="list-stack" style="margin-bottom:10px;">${queueHtml}</div>
 
-        <div style="font-size:12px;font-weight:800;color:var(--muted);margin-bottom:4px;">🎶 수록곡 선택 (${snap.catalog.length}곡)</div>
+        <div style="font-size:12px;font-weight:800;color:var(--muted);margin-bottom:4px;">🎶 수록곡 선택 (${snap.catalog.length}곡 · 하트는 1일 1곡)</div>
         <div class="list-stack" style="max-height:190px;overflow-y:auto;">${songButtonsHtml}</div>
       `;
     }
@@ -1215,7 +1451,10 @@
     const closeBtn = modalSheet.querySelector('[data-close-modal]');
     if (closeBtn) closeBtn.addEventListener('click', closeModal);
 
-    document.getElementById('btnRefreshCatalog').addEventListener('click', () => musicPlayer.fetchCatalog(true));
+    document.getElementById('btnRefreshCatalog').addEventListener('click', () => {
+      if (state.socket) state.socket.emit('music:request_sync');
+      musicPlayer.fetchCatalog(true);
+    });
     document.getElementById('tabMusicSolo').addEventListener('click', () => {
       state.musicModalTab = 'solo';
       renderMusicRoomModalContent(musicPlayer.getSnapshot());
@@ -1225,8 +1464,66 @@
       if (state.socket) state.socket.emit('music:request_sync');
       renderMusicRoomModalContent(musicPlayer.getSnapshot());
     });
+    document.getElementById('tabMusicStats').addEventListener('click', () => {
+      state.musicModalTab = 'stats';
+      if (state.socket) state.socket.emit('music:request_sync');
+      renderMusicRoomModalContent(musicPlayer.getSnapshot());
+    });
+    const adminTabBtn = document.getElementById('tabMusicAdmin');
+    if (adminTabBtn) {
+      adminTabBtn.addEventListener('click', () => {
+        state.musicModalTab = 'admin';
+        if (state.socket) state.socket.emit('music:request_sync');
+        renderMusicRoomModalContent(musicPlayer.getSnapshot());
+      });
+    }
 
-    if (isSoloTab && snap.catalog.length > 0) {
+    // 하트(♥) 버튼 바인딩 (혼자듣기/동네방송 공용)
+    modalSheet.querySelectorAll('[data-heart-song]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const song = snap.catalog.find((s) => s.id === btn.dataset.heartSong);
+        if (song && state.socket) {
+          state.socket.emit('music:give_heart', { song });
+        }
+      });
+    });
+
+    if (isStatsTab) {
+      document.getElementById('btnStatsAnnounced').addEventListener('click', () => {
+        state.statsViewMode = 'announced';
+        renderMusicRoomModalContent(musicPlayer.getSnapshot());
+      });
+      document.getElementById('btnStatsLive').addEventListener('click', () => {
+        state.statsViewMode = 'live';
+        renderMusicRoomModalContent(musicPlayer.getSnapshot());
+      });
+    } else if (isAdminTab) {
+      const savePatBtn = document.getElementById('btnSaveAdminPat');
+      if (savePatBtn) {
+        savePatBtn.addEventListener('click', () => {
+          const val = (document.getElementById('inputAdminGhPat').value || '').trim();
+          if (val) {
+            localStorage.setItem(ADMIN_PAT_KEY, val);
+            showToast('GitHub 삭제 토큰이 이 기기 브라우저에 저장되었습니다.');
+          } else {
+            localStorage.removeItem(ADMIN_PAT_KEY);
+            showToast('저장된 GitHub 삭제 토큰을 지웠습니다.');
+          }
+        });
+      }
+      modalSheet.querySelectorAll('[data-admin-delete]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const song = snap.catalog.find((s) => s.id === btn.dataset.adminDelete);
+          if (!song || !state.socket) return;
+          if (!window.confirm(`[${song.title}] 곡을 음악방에서 삭제할까요?`)) return;
+          state.socket.emit('music:delete_song', { song });
+          const ghRes = await deleteFileFromMusicRepoIfConfigured(song);
+          if (ghRes && !ghRes.skipped) {
+            showToast(ghRes.ok ? '✅ GitHub 원격 저장소에서도 MP3를 삭제했습니다.' : `⚠️ 마실 목록 삭제 완료 (${ghRes.message})`);
+          }
+        });
+      });
+    } else if (isSoloTab && snap.catalog.length > 0) {
       modalSheet.querySelectorAll('[data-solo-check]').forEach((chk) => {
         chk.addEventListener('change', () => musicPlayer.toggleSelectSong(chk.dataset.soloCheck));
       });
@@ -1245,7 +1542,7 @@
       });
       const stopSoloBtn = document.getElementById('btnStopSolo');
       if (stopSoloBtn) stopSoloBtn.addEventListener('click', () => musicPlayer.stopSolo());
-    } else if (!isSoloTab && snap.catalog.length > 0) {
+    } else if (isTownTab && snap.catalog.length > 0) {
       const chkBlock = document.getElementById('chkBlockTownMusic');
       if (chkBlock) {
         chkBlock.addEventListener('change', (e) => musicPlayer.setTownBlocked(e.target.checked));

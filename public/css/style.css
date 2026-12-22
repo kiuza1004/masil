@@ -445,8 +445,8 @@ html, body {
 }
 
 .music-tabs {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
+  display: flex;
+  gap: 4px;
   background: #efe9de;
   padding: 4px;
   border-radius: 12px;
@@ -454,20 +454,110 @@ html, body {
 }
 
 .music-tab {
+  flex: 1;
+  min-width: 0;
   border: none;
   background: transparent;
-  padding: 9px 6px;
+  padding: 9px 4px;
   border-radius: 9px;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--muted);
   cursor: pointer;
+  white-space: nowrap;
 }
 
 .music-tab.active {
   background: var(--surface-solid);
   color: #c2255c;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+}
+
+.btn-danger {
+  background: #e03131;
+  color: #fff;
+}
+
+.admin-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #fff3bf;
+  color: #8f4f00;
+  font-size: 11px;
+  font-weight: 800;
+  vertical-align: middle;
+}
+
+.heart-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 34px;
+  padding: 0 8px;
+  border-radius: 10px;
+  border: 1px solid #f3bfd3;
+  background: #fff;
+  color: #c2255c;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.heart-btn.mine {
+  background: #ffe3ec;
+  border-color: #c2255c;
+}
+
+.heart-btn.used {
+  opacity: 0.6;
+}
+
+.heart-pill {
+  font-size: 12px;
+  font-weight: 800;
+  color: #c2255c;
+  flex-shrink: 0;
+}
+
+.chart-card {
+  background: #fffaf2;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px;
+}
+
+.chart-card-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 8px;
+  font-size: 13px;
+}
+
+.chart-card-head span {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.rank-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  padding: 2px 6px;
+  border-radius: 8px;
+  background: #e9ecef;
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.rank-badge.top3 {
+  background: #ffd43b;
+  color: #5c3c00;
 }
 
 .song-check-row {

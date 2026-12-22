@@ -1,6 +1,7 @@
 'use strict';
 
 const { TOWN_CONFIG, HOUSE_INTERIOR, PUBLIC_INTERIORS, clampPosition, distance } = require('./world');
+const musicStats = require('../public/js/musicStats');
 
 const ALLOWED_EMOTES = new Set(['wave', 'heart', 'laugh', 'clap', 'coffee', 'wow']);
 const RPS_CHOICES = new Set(['rock', 'paper', 'scissors']);
@@ -107,6 +108,47 @@ function attachSocketHandlers(io, store) {
       broadcastTownMusic();
     }
   }
+
+  // 자정(00:00 KST) 일간·주간·월간 인기 차트 발표 타이머
+  let lastAnnouncedKstDay = musicStats.getKstDateKey();
+  const midnightStatsTimer = setInterval(() => {
+    const now = Date.now();
+    const kst = musicStats.toKstParts(now);
+    if (kst.dateKey === lastAnnouncedKstDay) return;
+    lastAnnouncedKstDay = kst.dateKey;
+
+    const stats = musicStats.buildStatsSnapshot(store.getMusicLedger(), [], now);
+    io.emit('music:ledger', store.getMusicLedger());
+
+    const formatLeader = (period) => {
+      const top = period.items && period.items[0];
+      return top ? `1위 [${top.title}] (♥ ${top.hearts})` : '하트를 받은 곡 없음';
+    };
+
+    io.emit('chat:message', {
+      id: `stat-d-${kst.dateKey}`,
+      kind: 'system',
+      message: `📊 [일간 음악 TOP 10 발표] ${stats.announced.daily.startKey} 기준 · ${formatLeader(stats.announced.daily)}`,
+      timestamp: now
+    });
+    if (kst.dayOfWeek === 1) {
+      io.emit('chat:message', {
+        id: `stat-w-${kst.dateKey}`,
+        kind: 'system',
+        message: `📆 [주간 음악 TOP 10 발표] ${stats.announced.weekly.startKey}~${stats.announced.weekly.endKey} 기준 · ${formatLeader(stats.announced.weekly)}`,
+        timestamp: now
+      });
+    }
+    if (kst.day === 1) {
+      io.emit('chat:message', {
+        id: `stat-m-${kst.dateKey}`,
+        kind: 'system',
+        message: `🗓️ [월간 음악 TOP 10 발표] ${stats.announced.monthly.startKey.slice(0, 7)} 기준 · ${formatLeader(stats.announced.monthly)}`,
+        timestamp: now
+      });
+    }
+  }, 30000);
+  if (typeof midnightStatsTimer.unref === 'function') midnightStatsTimer.unref();
 
   function getRoomPlayers(roomId) {
     const list = [];
@@ -228,6 +270,7 @@ function attachSocketHandlers(io, store) {
     const player = {
       id: user.id,
       nickname: user.nickname,
+      role: user.role === 'admin' ? 'admin' : 'user',
       avatar: user.avatar,
       roomId: null,
       x: HOUSE_INTERIOR.spawnX,
@@ -245,6 +288,7 @@ function attachSocketHandlers(io, store) {
     switchRoom(socket, player, homeRoomId, HOUSE_INTERIOR.spawnX, HOUSE_INTERIOR.spawnY);
     broadcastHouses();
     socket.emit('music:state', serializeTownMusic());
+    socket.emit('music:ledger', store.getMusicLedger());
     socket.broadcast.emit('chat:message', {
       id: `join-${Date.now()}-${user.id}`,
       kind: 'system',
@@ -376,6 +420,10 @@ function attachSocketHandlers(io, store) {
         socket.emit('notice', { type: 'error', message: '유효하지 않은 음원 주소입니다.' });
         return;
       }
+      if (store.isSongDeleted(song.id)) {
+        socket.emit('notice', { type: 'warn', message: '관리자에 의해 삭제된 음악입니다.' });
+        return;
+      }
       const durationSec = Number.isFinite(Number(payload && payload.durationSec))
         ? Math.max(5, Math.min(900, Math.round(Number(payload.durationSec))))
         : 240;
@@ -477,6 +525,51 @@ function attachSocketHandlers(io, store) {
 
     socket.on('music:request_sync', () => {
       socket.emit('music:state', serializeTownMusic());
+      socket.emit('music:ledger', store.getMusicLedger());
+    });
+
+    socket.on('music:give_heart', (payload) => {
+      const song = sanitizeSong(payload && payload.song);
+      if (!song) {
+        socket.emit('notice', { type: 'error', message: '유효하지 않은 음악 정보입니다.' });
+        return;
+      }
+      const result = store.giveMusicHeart({ userId: player.id, song });
+      if (result.error) {
+        socket.emit('notice', { type: 'info', message: result.error });
+        return;
+      }
+      io.emit('music:ledger', result.ledger);
+      socket.emit('notice', { type: 'success', message: `💖 [${result.vote.songTitle}]에 오늘의 하트를 보냈습니다!` });
+    });
+
+    socket.on('music:delete_song', (payload) => {
+      const rawSong = payload && payload.song;
+      const result = store.deleteMusicSong({ userId: player.id, song: rawSong });
+      if (result.error) {
+        socket.emit('notice', { type: 'error', message: result.error });
+        return;
+      }
+      const deletedId = result.deleted.songId;
+      let stateChanged = false;
+      const beforeLen = townMusic.queue.length;
+      townMusic.queue = townMusic.queue.filter((q) => q.song && q.song.id !== deletedId);
+      if (townMusic.queue.length !== beforeLen) stateChanged = true;
+
+      if (townMusic.current && townMusic.current.song && townMusic.current.song.id === deletedId) {
+        advanceTownMusic();
+      } else if (stateChanged) {
+        townMusic.rev += 1;
+        broadcastTownMusic();
+      }
+
+      io.emit('music:ledger', result.ledger);
+      io.emit('chat:message', {
+        id: `del-${Date.now()}-${deletedId}`,
+        kind: 'system',
+        message: `🗑️ 관리자가 [${result.deleted.title}] 곡을 음악방에서 삭제했습니다.`,
+        timestamp: Date.now()
+      });
     });
 
     // 집으로 들어가기 (내 집 또는 이웃 집)
