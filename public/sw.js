@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'masil-v1.0.0';
+const CACHE_NAME = 'masil-v1.0.1';
 const CORE_ASSETS = [
   './',
   './index.html',
