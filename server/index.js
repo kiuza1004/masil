@@ -9,6 +9,7 @@ const { Server } = require('socket.io');
 const { Store } = require('./store');
 const { TOWN_CONFIG, HOUSE_INTERIOR, ROOF_PALETTE, WALLPAPER_PALETTE } = require('./world');
 const { attachSocketHandlers } = require('./socketHandler');
+const { version: PKG_VERSION } = require('../package.json');
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
@@ -49,7 +50,7 @@ function createAppServer() {
 
   // 헬스체크
   app.get('/api/health', (req, res) => {
-    res.json({ ok: true, app: 'masil', version: '0.1.0' });
+    res.json({ ok: true, app: 'masil', version: PKG_VERSION });
   });
 
   // 월드 메타 정보 제공

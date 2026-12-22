@@ -21,13 +21,16 @@ const JS_FILES = [
   'public/js/mqttMini.js',
   'public/js/standaloneTransport.js',
   'public/js/app.js',
+  'scripts/release.js',
   'scripts/verify-build.js'
 ];
 
 const REQUIRED_FILES = [
   'package.json',
+  'CHANGELOG.md',
   'public/index.html',
   'public/manifest.json',
+  'public/version.json',
   'public/data/library_books.json',
   'public/icon.svg',
   'public/css/style.css'
@@ -78,6 +81,15 @@ try {
   console.log('  [OK] express, socket.io 모듈 확인 완료');
 } catch (err) {
   console.error(`  [FAIL] 의존성 누락: ${err.message}`);
+  failed = true;
+}
+
+try {
+  const { verifyVersionConsistency } = require('./release');
+  const vInfo = verifyVersionConsistency();
+  console.log(`  [OK] 버전 일치성 확인 완료: v${vInfo.version} (${vInfo.cacheName})`);
+} catch (err) {
+  console.error(`  [FAIL] 버전 일치성 오류: ${err.message}`);
   failed = true;
 }
 
