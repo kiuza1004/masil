@@ -1135,25 +1135,59 @@
         return `<p class="lib-para ${isActivePara ? 'active' : ''}" data-read-para="${idx}">${linesHtml}</p>`;
       }).join('');
 
-      const progressText = (snap.ttsBookId === selectedBook.id && snap.ttsTotalChunks > 0 && snap.ttsStatus !== 'idle')
-        ? ` (${Math.min(snap.ttsChunkIndex + 1, snap.ttsTotalChunks)}/${snap.ttsTotalChunks} 구간)`
+      const isActiveBookTts = snap.ttsBookId === selectedBook.id && snap.ttsStatus !== 'idle';
+      const progressText = (isActiveBookTts && snap.ttsTotalChunks > 0)
+        ? `${Math.min(snap.ttsChunkIndex + 1, snap.ttsTotalChunks)}/${snap.ttsTotalChunks} 구간`
+        : '';
+      const moodBadgeHtml = isActiveBookTts && snap.ttsMoodLabel
+        ? `<span class="lib-mood-chip">${escapeHtml(snap.ttsMoodLabel)}</span>`
+        : '';
+
+      const presetsHtml = (snap.voicePresets || []).map((p) => `
+        <button class="lib-voice-pill ${snap.ttsVoicePreset === p.id ? 'active' : ''}" data-lib-preset="${escapeHtml(p.id)}" title="${escapeHtml(p.description)}" type="button">
+          ${escapeHtml(p.icon)} ${escapeHtml(p.label)}
+        </button>
+      `).join('');
+
+      const sysVoices = snap.availableVoices || [];
+      const sysVoiceHtml = sysVoices.length > 1
+        ? `
+          <select class="lib-sys-select" id="selLibSysVoice" aria-label="기기 한국어 목소리">
+            <option value="auto" ${snap.ttsSystemVoice === 'auto' ? 'selected' : ''}>기본 기기 음성(추천)</option>
+            ${sysVoices.map((v) => `
+              <option value="${escapeHtml(v.id)}" ${snap.ttsSystemVoice === v.id ? 'selected' : ''}>${escapeHtml(v.name)}</option>
+            `).join('')}
+          </select>
+        `
         : '';
 
       const ttsControlsHtml = snap.ttsSupported
         ? `
           <div class="lib-tts-bar">
-            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-              ${isThisBookReading
-                ? '<button class="btn btn-accent btn-sm" id="btnLibPause" type="button">⏸ 일시정지</button>'
-                : `<button class="btn btn-primary btn-sm" id="btnLibSpeak" type="button">🔊 ${isThisBookPaused ? '이어서 읽기' : '글 읽어주기'}</button>`
-              }
-              ${(isThisBookReading || isThisBookPaused) ? '<button class="btn btn-ghost btn-sm" id="btnLibStop" type="button">⏹ 정지</button>' : ''}
-              <span style="font-size:11px;color:var(--muted);font-weight:700;">${escapeHtml(progressText || '문단을 누르면 그곳부터 읽습니다')}</span>
+            <div class="lib-tts-top">
+              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;min-width:0;">
+                ${isThisBookReading
+                  ? '<button class="btn btn-accent btn-sm" id="btnLibPause" type="button">⏸ 일시정지</button>'
+                  : `<button class="btn btn-primary btn-sm" id="btnLibSpeak" type="button">🔊 ${isThisBookPaused ? '이어서 읽기' : '글 읽어주기'}</button>`
+                }
+                ${(isThisBookReading || isThisBookPaused) ? '<button class="btn btn-ghost btn-sm" id="btnLibStop" type="button">⏹ 정지</button>' : ''}
+                ${moodBadgeHtml}
+                <span style="font-size:11px;color:var(--muted);font-weight:700;">${escapeHtml(progressText || '문단을 누르면 그곳부터 읽습니다')}</span>
+              </div>
+              <div style="display:flex;gap:4px;align-items:center;">
+                ${[0.8, 1.0, 1.2, 1.5].map((r) => `
+                  <button class="acc-btn ${snap.ttsRate === r ? 'active' : ''}" data-lib-rate="${r}" type="button">${r}x</button>
+                `).join('')}
+              </div>
             </div>
-            <div style="display:flex;gap:4px;align-items:center;">
-              ${[0.8, 1.0, 1.2, 1.5].map((r) => `
-                <button class="acc-btn ${snap.ttsRate === r ? 'active' : ''}" data-lib-rate="${r}" type="button">${r}x</button>
-              `).join('')}
+            <div class="lib-voice-row">
+              <div class="lib-voice-pills">${presetsHtml}</div>
+              <div class="lib-voice-extras">
+                ${sysVoiceHtml}
+                <button class="lib-exp-btn ${snap.ttsExpressive ? 'active' : ''}" id="btnLibExpressive" type="button">
+                  🎭 감정 살리기 ${snap.ttsExpressive ? 'ON' : 'OFF'}
+                </button>
+              </div>
             </div>
           </div>
         `
@@ -1231,6 +1265,17 @@
       modalSheet.querySelectorAll('[data-lib-rate]').forEach((btn) => {
         btn.addEventListener('click', () => libraryReader.setTtsRate(btn.dataset.libRate));
       });
+      modalSheet.querySelectorAll('[data-lib-preset]').forEach((btn) => {
+        btn.addEventListener('click', () => libraryReader.setVoicePreset(btn.dataset.libPreset));
+      });
+      const expBtn = document.getElementById('btnLibExpressive');
+      if (expBtn) {
+        expBtn.addEventListener('click', () => libraryReader.setExpressiveMode(!snap.ttsExpressive));
+      }
+      const sysVoiceSel = document.getElementById('selLibSysVoice');
+      if (sysVoiceSel) {
+        sysVoiceSel.addEventListener('change', () => libraryReader.setSystemVoice(sysVoiceSel.value));
+      }
       modalSheet.querySelectorAll('[data-read-para]').forEach((pEl) => {
         pEl.addEventListener('click', () => {
           if (snap.ttsSupported) {

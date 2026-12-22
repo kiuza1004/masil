@@ -420,15 +420,98 @@ html, body {
 
 .lib-tts-bar {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  flex-direction: column;
   gap: 8px;
-  flex-wrap: wrap;
   padding: 8px 10px;
   border-radius: 12px;
   background: #edf5ef;
   border: 1px solid #b7d7c2;
   margin-bottom: 10px;
+}
+
+.lib-tts-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.lib-mood-chip {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #2b6e4f;
+  color: #fff;
+}
+
+.lib-voice-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed #b7d7c2;
+}
+
+.lib-voice-pills {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.lib-voice-pill {
+  padding: 4px 8px;
+  border-radius: 999px;
+  border: 1px solid #b7d7c2;
+  background: #fff;
+  color: #1f3529;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.lib-voice-pill.active {
+  background: #2b6e4f;
+  border-color: #2b6e4f;
+  color: #fff;
+}
+
+.lib-voice-extras {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.lib-sys-select {
+  flex: 1;
+  min-width: 140px;
+  max-width: 240px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px solid #b7d7c2;
+  background: #fff;
+  color: #1f3529;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.lib-exp-btn {
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid #b7d7c2;
+  background: #fff;
+  color: #465b4f;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.lib-exp-btn.active {
+  background: #f4a261;
+  border-color: #e76f51;
+  color: #fff;
 }
 
 .lib-reader-body {

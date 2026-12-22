@@ -103,7 +103,7 @@ const ARCADE_INTERIOR = {
       id: 'arcade_fighter',
       type: 'arcade_machine',
       label: '모션 격투기게임',
-      url: 'https://kiuza1004.github.io/motion_fighter3/',
+      url: 'https://kiuza1004.github.io/motion_fighter2/',
       accent: '#ff6b6b',
       x: 530,
       y: 250,
