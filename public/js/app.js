@@ -595,11 +595,18 @@
       `);
     });
 
+    function isTypingInModal() {
+      const el = document.activeElement;
+      return Boolean(el && modalSheet.contains(el) && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA'));
+    }
+
     socket.on('guestbook:list', (data) => {
       if (!data) return;
       state.guestbookData = data;
       const matchesOpen = state.guestbookModalOpen && state.guestbookModalScopeKey && data.scopeKey === state.guestbookModalScopeKey;
-      if (data.openModal || matchesOpen) {
+      if (data.openModal) {
+        renderGuestbookModal(data);
+      } else if (matchesOpen && !isTypingInModal()) {
         renderGuestbookModal(data);
       }
     });
@@ -607,7 +614,9 @@
     socket.on('board:list', (data) => {
       if (!data) return;
       state.boardData = data;
-      if (data.openModal || state.boardModalOpen) {
+      if (data.openModal) {
+        renderTownBoardModal(data);
+      } else if (state.boardModalOpen && !isTypingInModal()) {
         renderTownBoardModal(data);
       }
     });
@@ -2735,14 +2744,34 @@
     }
 
     // 목록 보기 (list)
-    const q = String(state.boardQuery || '').trim().toLowerCase();
-    const filteredPosts = q
-      ? posts.filter((p) => (
-        String(p.title || '').toLowerCase().includes(q) ||
-        String(p.content || '').toLowerCase().includes(q) ||
-        String(p.authorName || '').toLowerCase().includes(q)
-      ))
-      : posts;
+    const buildFilteredRowsHtml = (queryText) => {
+      const q = String(queryText || '').trim().toLowerCase();
+      const filteredPosts = q
+        ? posts.filter((p) => (
+          String(p.title || '').toLowerCase().includes(q) ||
+          String(p.content || '').toLowerCase().includes(q) ||
+          String(p.authorName || '').toLowerCase().includes(q)
+        ))
+        : posts;
+
+      if (filteredPosts.length === 0) {
+        return '<p style="text-align:center;color:var(--muted);font-size:13px;padding:16px 0;">등록된 게시글이 없습니다. 첫 글을 작성해 보세요!</p>';
+      }
+
+      return filteredPosts.map((p) => {
+        const preview = String(p.content || '').replace(/\s+/g, ' ').trim();
+        return `
+          <button class="board-post-row ${p.pinned ? 'pinned' : ''}" data-open-post="${escapeHtml(p.id)}" type="button">
+            <div class="board-post-title">${p.pinned ? '<span class="pin-badge">📌 공지</span>' : ''}${escapeHtml(p.title)}</div>
+            <div class="board-post-preview">${escapeHtml(preview)}</div>
+            <div class="board-post-meta">
+              <span>${escapeHtml(p.authorName)} · ${escapeHtml(formatBoardTime(p.createdAt, false))}</span>
+              <span>💬 댓글 ${p.commentCount || 0}</span>
+            </div>
+          </button>
+        `;
+      }).join('');
+    };
 
     const noticeHtml = settings.notice
       ? `<div class="notepad-notice">📢 ${escapeHtml(settings.notice)}</div>`
@@ -2767,20 +2796,7 @@
       `
       : '';
 
-    const postRowsHtml = filteredPosts.map((p) => {
-      const preview = String(p.content || '').replace(/\s+/g, ' ').trim();
-      return `
-        <button class="board-post-row ${p.pinned ? 'pinned' : ''}" data-open-post="${escapeHtml(p.id)}" type="button">
-          <div class="board-post-title">${p.pinned ? '<span class="pin-badge">📌 공지</span>' : ''}${escapeHtml(p.title)}</div>
-          <div class="board-post-preview">${escapeHtml(preview)}</div>
-          <div class="board-post-meta">
-            <span>${escapeHtml(p.authorName)} · ${escapeHtml(formatBoardTime(p.createdAt, false))}</span>
-            <span>💬 댓글 ${p.commentCount || 0}</span>
-          </div>
-        </button>
-      `;
-    }).join('');
-
+    const postRowsHtml = buildFilteredRowsHtml(state.boardQuery);
     const canPost = canManage || settings.allowMemberPost !== false;
 
     openModal(`
@@ -2799,7 +2815,7 @@
       <div style="margin-bottom:8px;">
         <input id="boardSearchInput" class="chat-input" type="search" style="width:100%;" value="${escapeHtml(state.boardQuery || '')}" placeholder="제목·내용·작성자 검색">
       </div>
-      <div class="board-post-list">${postRowsHtml || '<p style="text-align:center;color:var(--muted);font-size:13px;padding:16px 0;">등록된 게시글이 없습니다. 첫 글을 작성해 보세요!</p>'}</div>
+      <div class="board-post-list" id="boardPostList">${postRowsHtml}</div>
       <p style="margin:0;font-size:11px;color:var(--muted);text-align:center;">모두가 열람·작성할 수 있으며 공지 고정·수정·삭제는 관리자(kss_admin)가 관리합니다.</p>
     `, { wide: true });
 
@@ -2807,6 +2823,17 @@
     state.libraryModalOpen = false;
     state.guestbookModalOpen = false;
     state.boardModalOpen = true;
+
+    const bindPostRowClicks = () => {
+      modalSheet.querySelectorAll('[data-open-post]').forEach((row) => {
+        row.addEventListener('click', () => {
+          state.boardView = 'detail';
+          state.boardActivePostId = row.dataset.openPost;
+          renderTownBoardModal(data);
+        });
+      });
+    };
+    bindPostRowClicks();
 
     const writeBtn = document.getElementById('btnOpenBoardWrite');
     if (writeBtn) {
@@ -2819,25 +2846,16 @@
 
     const searchInput = document.getElementById('boardSearchInput');
     if (searchInput) {
-      searchInput.addEventListener('input', () => {
-        const pos = searchInput.selectionStart;
-        state.boardQuery = searchInput.value;
-        renderTownBoardModal(data);
-        const again = document.getElementById('boardSearchInput');
-        if (again) {
-          again.focus();
-          try { again.setSelectionRange(pos, pos); } catch (_) { /* ignore */ }
+      searchInput.addEventListener('input', (e) => {
+        // 한국어 IME 자모 조합 중 input 재생성을 막기 위해 목록 영역만 부분 갱신
+        state.boardQuery = e.target.value;
+        const listEl = document.getElementById('boardPostList');
+        if (listEl) {
+          listEl.innerHTML = buildFilteredRowsHtml(state.boardQuery);
+          bindPostRowClicks();
         }
       });
     }
-
-    modalSheet.querySelectorAll('[data-open-post]').forEach((row) => {
-      row.addEventListener('click', () => {
-        state.boardView = 'detail';
-        state.boardActivePostId = row.dataset.openPost;
-        renderTownBoardModal(data);
-      });
-    });
 
     if (canManage) {
       const allowChk = document.getElementById('chkBoardAllowMember');
