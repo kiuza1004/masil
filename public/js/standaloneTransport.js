@@ -794,7 +794,9 @@ window.MasilStandalone = (function () {
               ? '마실 운전교습소'
               : (pData.roomId === 'arcade'
                 ? '마실 오락실'
-                : (pData.roomId === 'music_room' ? '마실 음악방' : '개인 주택')));
+                : (pData.roomId === 'music_room'
+                  ? '마실 음악방'
+                  : (pData.roomId === 'library' ? '마실 도서관' : '개인 주택'))));
           fire('chat:message', {
             id: `sys-join-${now}-${pData.id}`,
             kind: 'system',

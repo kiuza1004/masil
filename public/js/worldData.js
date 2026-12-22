@@ -14,19 +14,17 @@ window.MasilWorld = (function () {
       fountain: { x: 900, y: 650, radius: 52 }
     },
     buildings: [
-      { id: 'cafe_masil', type: 'cafe', label: '마실 카페', x: 90, y: 470, width: 180, height: 150 },
+      { id: 'library', type: 'library', label: '마실 도서관', x: 90, y: 470, width: 185, height: 155, doorX: 182, doorY: 652 },
       { id: 'driving_school', type: 'driving_school', label: '마실 운전교습소', x: 380, y: 470, width: 185, height: 155, doorX: 472, doorY: 652 },
       { id: 'arcade', type: 'arcade', label: '마실 오락실', x: 1215, y: 460, width: 175, height: 145, doorX: 1302, doorY: 632 },
-      { id: 'music_room', type: 'music_room', label: '마실 음악방', x: 1215, y: 710, width: 175, height: 145, doorX: 1302, doorY: 882 },
-      { id: 'mart_masil', type: 'mart', label: '동네 편의점', x: 1500, y: 470, width: 180, height: 150 }
+      { id: 'music_room', type: 'music_room', label: '마실 음악방', x: 1215, y: 710, width: 175, height: 145, doorX: 1302, doorY: 882 }
     ],
     objects: [
       { id: 'board_town', type: 'board', label: '마을 게시판', x: 900, y: 510, interactRadius: 76 },
       { id: 'bench_1', type: 'bench', label: '공원 서쪽 벤치', x: 745, y: 650, interactRadius: 60 },
       { id: 'bench_2', type: 'bench', label: '공원 동쪽 벤치', x: 1055, y: 650, interactRadius: 60 },
       { id: 'bench_3', type: 'bench', label: '공원 남쪽 벤치', x: 900, y: 795, interactRadius: 60 },
-      { id: 'cafe_table', type: 'bench', label: '카페 야외석', x: 180, y: 655, interactRadius: 62 },
-      { id: 'mart_bench', type: 'bench', label: '편의점 쉼터', x: 1590, y: 655, interactRadius: 62 }
+      { id: 'library_bench', type: 'bench', label: '도서관 야외 독서석', x: 182, y: 705, interactRadius: 62 }
     ],
     trees: [
       { x: 60, y: 345 }, { x: 400, y: 345 }, { x: 610, y: 345 }, { x: 890, y: 345 }, { x: 1170, y: 345 }, { x: 1380, y: 345 }, { x: 1730, y: 345 },
@@ -133,7 +131,22 @@ window.MasilWorld = (function () {
     ]
   };
 
+  const LIBRARY_INTERIOR = {
+    width: 760,
+    height: 560,
+    walkBounds: { minX: 64, maxX: 696, minY: 108, maxY: 504 },
+    spawnX: 380,
+    spawnY: 410,
+    exitDoor: { x: 380, y: 512, radius: 68 },
+    objects: [
+      { id: 'library_kiosk', type: 'library_kiosk', label: '도서 열람대 (140편 책장)', x: 380, y: 235, interactRadius: 96 },
+      { id: 'library_chair_l', type: 'chair', label: '독서 테이블 (좌)', x: 200, y: 295, interactRadius: 60 },
+      { id: 'library_chair_r', type: 'chair', label: '독서 테이블 (우)', x: 560, y: 295, interactRadius: 60 }
+    ]
+  };
+
   const PUBLIC_INTERIORS = {
+    library: LIBRARY_INTERIOR,
     driving_school: DRIVING_SCHOOL_INTERIOR,
     arcade: ARCADE_INTERIOR,
     music_room: MUSIC_ROOM_INTERIOR
@@ -198,6 +211,7 @@ window.MasilWorld = (function () {
     DRIVING_SCHOOL_URL,
     ARCADE_INTERIOR,
     MUSIC_ROOM_INTERIOR,
+    LIBRARY_INTERIOR,
     MUSIC_REPO_CONFIG,
     PUBLIC_INTERIORS,
     WALLPAPER_MAP,

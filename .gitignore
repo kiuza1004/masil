@@ -1,5 +1,5 @@
 node_modules/
-data/
+/data/
 .agents/
 가상 공간에 아바타 활동하는 앱/
 .DS_Store

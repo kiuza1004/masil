@@ -8,6 +8,7 @@
     DRIVING_SCHOOL_URL,
     ARCADE_INTERIOR,
     MUSIC_ROOM_INTERIOR,
+    LIBRARY_INTERIOR,
     MUSIC_REPO_CONFIG,
     PUBLIC_INTERIORS,
     WALLPAPER_MAP,
@@ -54,6 +55,7 @@
   const btnArcadeDefense = document.getElementById('btnArcadeDefense');
   const btnArcadeFighter = document.getElementById('btnArcadeFighter');
   const btnMusicRoomOpen = document.getElementById('btnMusicRoomOpen');
+  const btnLibraryOpen = document.getElementById('btnLibraryOpen');
   const btnHouseSettings = document.getElementById('btnHouseSettings');
   const btnContextAction = document.getElementById('btnContextAction');
   const musicMiniBar = document.getElementById('musicMiniBar');
@@ -96,9 +98,15 @@
     pendingDrivingPractice: false,
     pendingArcadeMachine: null,
     pendingMusicModal: false,
+    pendingLibraryModal: false,
     musicModalTab: 'solo', // 'solo' | 'town' | 'stats' | 'admin'
     statsViewMode: 'announced', // 'announced' | 'live'
     musicModalOpen: false,
+    libraryModalOpen: false,
+    libraryCategoryId: 'all',
+    libraryQuery: '',
+    libraryBookId: null,
+    libraryFontSize: 15,
     townMusic: { rev: 0, current: null, queue: [] },
     canvasDragging: false,
     selectedPlayerId: null,
@@ -123,6 +131,13 @@
       renderMusicMiniBar(snap);
       if (state.musicModalOpen) {
         renderMusicRoomModalContent(snap);
+      }
+    }
+  });
+  const libraryReader = window.MasilLibrary.createReader({
+    onUpdate(snap) {
+      if (state.libraryModalOpen) {
+        renderLibraryModalContent(snap);
       }
     }
   });
@@ -182,6 +197,8 @@
 
   function closeModal() {
     state.musicModalOpen = false;
+    state.libraryModalOpen = false;
+    libraryReader.stopReading();
     modalBackdrop.classList.add('hidden');
     modalSheet.classList.remove('modal-wide');
     modalSheet.innerHTML = '';
@@ -360,6 +377,7 @@
       state.pendingDrivingPractice = false;
       state.pendingArcadeMachine = null;
       state.pendingMusicModal = false;
+      state.pendingLibraryModal = false;
       state.selectedPlayerId = null;
       state.players.clear();
 
@@ -399,6 +417,8 @@
         where = '🕹️ 마실 오락실에 입장했습니다! [디펜스게임] 또는 [모션 격투기게임] 게임기를 선택하세요.';
       } else if (data.roomId === 'music_room') {
         where = '🎵 마실 음악방에 입장했습니다! 주크박스를 탭하거나 상단 [음악 선곡·재생]을 누르세요.';
+      } else if (data.roomId === 'library') {
+        where = '📚 마실 도서관에 입장했습니다! 열람대를 탭하거나 상단 [도서 열람·읽기]를 누르세요.';
       } else {
         where = `${(data.houseMeta && data.houseMeta.title) || '내 집'}에 입장했습니다. 아래 문으로 나가면 도시로 이동해요.`;
       }
@@ -608,6 +628,7 @@
     const isDrivingSchool = state.roomId === 'driving_school';
     const isArcade = state.roomId === 'arcade';
     const isMusicRoom = state.roomId === 'music_room';
+    const isLibrary = state.roomId === 'library';
     const isMyHouse = state.roomId === `house:${state.user.id}`;
 
     btnExitHouse.classList.toggle('hidden', isTown);
@@ -616,6 +637,7 @@
     if (btnArcadeDefense) btnArcadeDefense.classList.toggle('hidden', !isArcade);
     if (btnArcadeFighter) btnArcadeFighter.classList.toggle('hidden', !isArcade);
     if (btnMusicRoomOpen) btnMusicRoomOpen.classList.toggle('hidden', !isMusicRoom);
+    if (btnLibraryOpen) btnLibraryOpen.classList.toggle('hidden', !isLibrary);
     btnHouseSettings.classList.toggle('hidden', !isMyHouse);
 
     const netBaseTag = state.mode === 'server'
@@ -627,7 +649,7 @@
 
     if (isTown) {
       locationTitle.textContent = '🌳 마실 단독 주택가 도시';
-      locationSub.textContent = `${netTag} · 오락실·음악방·교습소·공원`;
+      locationSub.textContent = `${netTag} · 도서관·오락실·음악방·교습소`;
     } else if (isDrivingSchool) {
       locationTitle.textContent = '🚗 마실 운전교습소';
       locationSub.textContent = `${netTag} · Motion Driver 1 운전연습장`;
@@ -637,6 +659,9 @@
     } else if (isMusicRoom) {
       locationTitle.textContent = '🎵 마실 음악방';
       locationSub.textContent = `${netTag} · 혼자 순차듣기 · 동네 방송`;
+    } else if (isLibrary) {
+      locationTitle.textContent = '📚 마실 도서관';
+      locationSub.textContent = `${netTag} · 7개 분야 140편 · 텍스트 & 음성 읽기`;
     } else {
       const meta = state.houseMeta || {};
       const lockBadge = meta.isOpen ? '🔓 열림' : '🔒 잠김';
@@ -666,7 +691,9 @@
           ? '교습소'
           : (msg.roomId === 'arcade'
             ? '오락실'
-            : (msg.roomId === 'music_room' ? '음악방' : '집')));
+            : (msg.roomId === 'music_room'
+              ? '음악방'
+              : (msg.roomId === 'library' ? '도서관' : '집'))));
       el.textContent = `[전체·${roomTag}] ${msg.senderName}: ${msg.message}`;
     } else {
       el.textContent = `${msg.senderName}: ${msg.message}`;
@@ -727,6 +754,9 @@
   if (btnMusicRoomOpen) {
     btnMusicRoomOpen.addEventListener('click', openMusicRoomModal);
   }
+  if (btnLibraryOpen) {
+    btnLibraryOpen.addEventListener('click', openLibraryModal);
+  }
 
   btnLogout.addEventListener('click', logout);
 
@@ -758,6 +788,8 @@
       openArcadeMachineById(act.objectId);
     } else if (act.type === 'music_jukebox') {
       openMusicRoomModal();
+    } else if (act.type === 'library_kiosk') {
+      openLibraryModal();
     } else if (act.type === 'board') {
       state.socket.emit('guestbook:get', { scope: 'town' });
     } else if (act.type === 'guestbook') {
@@ -801,6 +833,7 @@
         state.pendingDrivingPractice = false;
         state.pendingArcadeMachine = null;
         state.pendingMusicModal = false;
+        state.pendingLibraryModal = false;
         openPlayerInteractionModal(p);
         return;
       }
@@ -816,6 +849,7 @@
         state.pendingDrivingPractice = false;
         state.pendingArcadeMachine = null;
         state.pendingMusicModal = false;
+        state.pendingLibraryModal = false;
         state.moveTarget = { x: door.x, y: door.y - 12 };
         return;
       }
@@ -862,8 +896,25 @@
         state.pendingDrivingPractice = false;
         state.pendingArcadeMachine = null;
         state.pendingMusicModal = true;
+        state.pendingLibraryModal = false;
         state.moveTarget = { x: jb.x, y: jb.y + 48 };
         showToast('🎵 마실 주크박스로 이동합니다.', 1800);
+        return;
+      }
+    }
+
+    // 2-4. 도서관 안에서 열람대를 탭하면 이동 후 자동 도서 목록 열기
+    if (state.roomId === 'library') {
+      const kiosk = LIBRARY_INTERIOR.objects.find((o) => o.type === 'library_kiosk');
+      if (kiosk && Math.hypot(worldPos.x - kiosk.x, worldPos.y - kiosk.y) <= 92) {
+        state.selectedPlayerId = null;
+        state.pendingExitHouse = false;
+        state.pendingDrivingPractice = false;
+        state.pendingArcadeMachine = null;
+        state.pendingMusicModal = false;
+        state.pendingLibraryModal = true;
+        state.moveTarget = { x: kiosk.x, y: kiosk.y + 48 };
+        showToast('📚 도서 열람대로 이동합니다.', 1800);
         return;
       }
     }
@@ -910,6 +961,7 @@
     state.pendingDrivingPractice = false;
     state.pendingArcadeMachine = null;
     state.pendingMusicModal = false;
+    state.pendingLibraryModal = false;
     state.canvasDragging = true;
     state.moveTarget = clampLocal(worldPos.x, worldPos.y);
   });
@@ -1018,6 +1070,271 @@
       machine.url,
       '카메라(모션 게임)·전체화면 실행이 필요하면 오른쪽 위 [↗ 새 창 열기]를 눌러 실행할 수 있습니다.'
     );
+  }
+
+  // ===== 마실 도서관 (140편 도서 열람 + 음성 읽어주기) =====
+  function filterLibraryBooks(snap) {
+    const query = String(state.libraryQuery || '').trim().toLowerCase();
+    return (snap.books || []).filter((b) => {
+      if (state.libraryCategoryId !== 'all' && b.categoryId !== state.libraryCategoryId) return false;
+      if (!query) return true;
+      return (
+        String(b.title || '').toLowerCase().includes(query) ||
+        String(b.categoryLabel || '').toLowerCase().includes(query) ||
+        (Array.isArray(b.paragraphs) && b.paragraphs.some((p) => p.toLowerCase().includes(query)))
+      );
+    });
+  }
+
+  function renderLibraryBookCardsHtml(books) {
+    if (books.length === 0) {
+      return '<p style="text-align:center;color:var(--muted);font-size:13px;padding:18px 0;">조건에 맞는 도서가 없습니다.</p>';
+    }
+    return books.map((b) => `
+      <div class="list-card">
+        <div class="list-card-meta" style="min-width:0;flex:1;">
+          <span class="list-card-title" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+            ${escapeHtml(b.categoryIcon)} ${escapeHtml(b.title)}
+          </span>
+          <span class="list-card-sub">${escapeHtml(b.categoryLabel)} · ${escapeHtml(b.preview)}</span>
+        </div>
+        <button class="btn btn-primary btn-sm" data-open-book="${escapeHtml(b.id)}" type="button">📖 읽기</button>
+      </div>
+    `).join('');
+  }
+
+  function openLibraryModal() {
+    state.libraryModalOpen = true;
+    state.musicModalOpen = false;
+    openModal('<div id="libraryModalBody"></div>', { wide: true });
+    libraryReader.fetchCatalog(false);
+    renderLibraryModalContent(libraryReader.getSnapshot());
+  }
+
+  function renderLibraryModalContent(snap) {
+    if (!state.libraryModalOpen || !state.user) return;
+    const selectedBook = state.libraryBookId
+      ? (snap.books || []).find((b) => b.id === state.libraryBookId)
+      : null;
+
+    if (selectedBook) {
+      const catBooks = (snap.books || []).filter((b) => b.categoryId === selectedBook.categoryId);
+      const idxInCat = catBooks.findIndex((b) => b.id === selectedBook.id);
+      const prevBook = idxInCat > 0 ? catBooks[idxInCat - 1] : null;
+      const nextBook = idxInCat >= 0 && idxInCat + 1 < catBooks.length ? catBooks[idxInCat + 1] : null;
+
+      const isThisBookReading = snap.ttsBookId === selectedBook.id && snap.ttsStatus === 'playing';
+      const isThisBookPaused = snap.ttsBookId === selectedBook.id && snap.ttsStatus === 'paused';
+
+      const prevScrollEl = document.getElementById('libReaderBody');
+      const savedScroll = prevScrollEl ? prevScrollEl.scrollTop : 0;
+
+      const parasHtml = selectedBook.paragraphs.map((p, idx) => {
+        const isActivePara = snap.ttsBookId === selectedBook.id && snap.ttsParaIndex === idx && snap.ttsStatus !== 'idle';
+        const linesHtml = escapeHtml(p).replace(/\n/g, '<br>');
+        return `<p class="lib-para ${isActivePara ? 'active' : ''}" data-read-para="${idx}">${linesHtml}</p>`;
+      }).join('');
+
+      const progressText = (snap.ttsBookId === selectedBook.id && snap.ttsTotalChunks > 0 && snap.ttsStatus !== 'idle')
+        ? ` (${Math.min(snap.ttsChunkIndex + 1, snap.ttsTotalChunks)}/${snap.ttsTotalChunks} 구간)`
+        : '';
+
+      const ttsControlsHtml = snap.ttsSupported
+        ? `
+          <div class="lib-tts-bar">
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+              ${isThisBookReading
+                ? '<button class="btn btn-accent btn-sm" id="btnLibPause" type="button">⏸ 일시정지</button>'
+                : `<button class="btn btn-primary btn-sm" id="btnLibSpeak" type="button">🔊 ${isThisBookPaused ? '이어서 읽기' : '글 읽어주기'}</button>`
+              }
+              ${(isThisBookReading || isThisBookPaused) ? '<button class="btn btn-ghost btn-sm" id="btnLibStop" type="button">⏹ 정지</button>' : ''}
+              <span style="font-size:11px;color:var(--muted);font-weight:700;">${escapeHtml(progressText || '문단을 누르면 그곳부터 읽습니다')}</span>
+            </div>
+            <div style="display:flex;gap:4px;align-items:center;">
+              ${[0.8, 1.0, 1.2, 1.5].map((r) => `
+                <button class="acc-btn ${snap.ttsRate === r ? 'active' : ''}" data-lib-rate="${r}" type="button">${r}x</button>
+              `).join('')}
+            </div>
+          </div>
+        `
+        : '<p style="margin:0 0 8px;font-size:12px;color:var(--muted);">이 브라우저 환경에서는 음성 읽어주기(TTS)를 지원하지 않아 글 읽기 모드로 제공됩니다.</p>';
+
+      modalSheet.innerHTML = `
+        <div class="modal-header">
+          <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+            <button class="btn btn-ghost btn-sm" id="btnLibBack" type="button">← 책장</button>
+            <h3 style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(selectedBook.categoryIcon)} ${escapeHtml(selectedBook.title)}</h3>
+          </div>
+          <div style="display:flex;gap:4px;align-items:center;flex-shrink:0;">
+            <button class="btn btn-ghost btn-sm" id="btnLibFontDown" type="button">가-</button>
+            <button class="btn btn-ghost btn-sm" id="btnLibFontUp" type="button">가+</button>
+            <button class="modal-close" data-close-modal type="button">✕</button>
+          </div>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <span class="admin-badge" style="background:#e4efe7;color:#1b4332;">${escapeHtml(selectedBook.categoryLabel)}</span>
+          <span style="font-size:11px;color:var(--muted);">${idxInCat + 1} / ${catBooks.length}편</span>
+        </div>
+        ${ttsControlsHtml}
+        <div class="lib-reader-body" id="libReaderBody" style="font-size:${state.libraryFontSize}px;">
+          ${parasHtml}
+        </div>
+        <div style="display:flex;gap:8px;margin-top:10px;">
+          <button class="btn btn-ghost btn-sm" style="flex:1;" id="btnLibPrevBook" ${prevBook ? '' : 'disabled'} type="button">◀ 이전 작품</button>
+          <button class="btn btn-ghost btn-sm" style="flex:1;" id="btnLibNextBook" ${nextBook ? '' : 'disabled'} type="button">다음 작품 ▶</button>
+        </div>
+      `;
+
+      const closeBtn = modalSheet.querySelector('[data-close-modal]');
+      if (closeBtn) closeBtn.addEventListener('click', closeModal);
+
+      const readerBody = document.getElementById('libReaderBody');
+      if (readerBody) {
+        if (isThisBookReading) {
+          const activeParaEl = readerBody.querySelector('.lib-para.active');
+          if (activeParaEl) {
+            activeParaEl.scrollIntoView({ block: 'nearest' });
+          } else {
+            readerBody.scrollTop = savedScroll;
+          }
+        } else {
+          readerBody.scrollTop = savedScroll;
+        }
+      }
+
+      document.getElementById('btnLibBack').addEventListener('click', () => {
+        libraryReader.stopReading();
+        state.libraryBookId = null;
+        renderLibraryModalContent(libraryReader.getSnapshot());
+      });
+      document.getElementById('btnLibFontDown').addEventListener('click', () => {
+        state.libraryFontSize = Math.max(12, state.libraryFontSize - 1);
+        renderLibraryModalContent(libraryReader.getSnapshot());
+      });
+      document.getElementById('btnLibFontUp').addEventListener('click', () => {
+        state.libraryFontSize = Math.min(22, state.libraryFontSize + 1);
+        renderLibraryModalContent(libraryReader.getSnapshot());
+      });
+
+      const speakBtn = document.getElementById('btnLibSpeak');
+      if (speakBtn) {
+        speakBtn.addEventListener('click', () => {
+          if (isThisBookPaused) libraryReader.resumeReading(selectedBook);
+          else libraryReader.startReading(selectedBook);
+        });
+      }
+      const pauseBtn = document.getElementById('btnLibPause');
+      if (pauseBtn) pauseBtn.addEventListener('click', () => libraryReader.pauseReading());
+      const stopBtn = document.getElementById('btnLibStop');
+      if (stopBtn) stopBtn.addEventListener('click', () => libraryReader.stopReading());
+
+      modalSheet.querySelectorAll('[data-lib-rate]').forEach((btn) => {
+        btn.addEventListener('click', () => libraryReader.setTtsRate(btn.dataset.libRate));
+      });
+      modalSheet.querySelectorAll('[data-read-para]').forEach((pEl) => {
+        pEl.addEventListener('click', () => {
+          if (snap.ttsSupported) {
+            libraryReader.startReading(selectedBook, Number(pEl.dataset.readPara));
+          }
+        });
+      });
+
+      const prevBtn = document.getElementById('btnLibPrevBook');
+      if (prevBtn && prevBook) {
+        prevBtn.addEventListener('click', () => {
+          libraryReader.stopReading();
+          state.libraryBookId = prevBook.id;
+          renderLibraryModalContent(libraryReader.getSnapshot());
+        });
+      }
+      const nextBtn = document.getElementById('btnLibNextBook');
+      if (nextBtn && nextBook) {
+        nextBtn.addEventListener('click', () => {
+          libraryReader.stopReading();
+          state.libraryBookId = nextBook.id;
+          renderLibraryModalContent(libraryReader.getSnapshot());
+        });
+      }
+      return;
+    }
+
+    // 책장 목록 뷰 (카테고리 탭 + 검색)
+    const cats = snap.categories || [];
+    const totalCount = (snap.books || []).length;
+    const filteredBooks = filterLibraryBooks(snap);
+
+    const catPillsHtml = [
+      `<button class="lib-cat-pill ${state.libraryCategoryId === 'all' ? 'active' : ''}" data-lib-cat="all" type="button">📚 전체 (${totalCount})</button>`,
+      ...cats.map((c) => `
+        <button class="lib-cat-pill ${state.libraryCategoryId === c.id ? 'active' : ''}" data-lib-cat="${escapeHtml(c.id)}" type="button">
+          ${escapeHtml(c.icon)} ${escapeHtml(c.label)} (${c.count})
+        </button>
+      `)
+    ].join('');
+
+    let listBodyHtml = '';
+    if (snap.loading && totalCount === 0) {
+      listBodyHtml = '<p style="text-align:center;color:var(--muted);font-size:13px;">도서 목록(140편)을 불러오는 중입니다...</p>';
+    } else if (snap.error && totalCount === 0) {
+      listBodyHtml = `<p style="color:#c93b2b;font-size:13px;">${escapeHtml(snap.error)}</p>`;
+    } else {
+      listBodyHtml = renderLibraryBookCardsHtml(filteredBooks);
+    }
+
+    modalSheet.innerHTML = `
+      <div class="modal-header">
+        <h3>📚 마실 도서관 (${totalCount}편)</h3>
+        <button class="modal-close" data-close-modal type="button">✕</button>
+      </div>
+      <div class="lib-cat-row">${catPillsHtml}</div>
+      <div style="margin:8px 0;">
+        <input id="librarySearchInput" class="chat-input" style="width:100%;height:38px;font-size:13px;" type="search" value="${escapeHtml(state.libraryQuery)}" placeholder="제목 또는 본문 내용 검색...">
+      </div>
+      <div id="libraryBookCount" style="font-size:11px;font-weight:700;color:var(--muted);margin-bottom:6px;">
+        표시 중: ${filteredBooks.length}편 · 작품을 눌러 글 읽기 또는 음성 듣기
+      </div>
+      <div id="libraryBookList" class="list-stack" style="max-height:360px;overflow-y:auto;">
+        ${listBodyHtml}
+      </div>
+    `;
+
+    const closeBtn = modalSheet.querySelector('[data-close-modal]');
+    if (closeBtn) closeBtn.addEventListener('click', closeModal);
+
+    const bindBookOpenClicks = () => {
+      modalSheet.querySelectorAll('[data-open-book]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          libraryReader.stopReading();
+          state.libraryBookId = btn.dataset.openBook;
+          renderLibraryModalContent(libraryReader.getSnapshot());
+        });
+      });
+    };
+    bindBookOpenClicks();
+
+    modalSheet.querySelectorAll('[data-lib-cat]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.libraryCategoryId = btn.dataset.libCat;
+        renderLibraryModalContent(libraryReader.getSnapshot());
+      });
+    });
+
+    const searchInput = document.getElementById('librarySearchInput');
+    if (searchInput) {
+      searchInput.addEventListener('input', (e) => {
+        state.libraryQuery = e.target.value;
+        const nextList = filterLibraryBooks(libraryReader.getSnapshot());
+        const listEl = document.getElementById('libraryBookList');
+        const countEl = document.getElementById('libraryBookCount');
+        if (countEl) {
+          countEl.textContent = `표시 중: ${nextList.length}편 · 작품을 눌러 글 읽기 또는 음성 듣기`;
+        }
+        if (listEl) {
+          listEl.innerHTML = renderLibraryBookCardsHtml(nextList);
+          bindBookOpenClicks();
+        }
+      });
+    }
   }
 
   // ===== 음악 미니 바 & 마실 음악방 모달 =====
@@ -1613,7 +1930,9 @@
           ? '🚗 마실 운전교습소'
           : (u.roomId === 'arcade'
             ? '🕹️ 마실 오락실'
-            : (u.roomId === 'music_room' ? '🎵 마실 음악방' : `🏡 ${u.roomId.slice('house:'.length)}의 집`)));
+            : (u.roomId === 'music_room'
+              ? '🎵 마실 음악방'
+              : (u.roomId === 'library' ? '📚 마실 도서관' : `🏡 ${u.roomId.slice('house:'.length)}의 집`))));
       return `
         <div class="list-card">
           <div class="list-card-meta">
@@ -1944,6 +2263,8 @@
               best = { type: 'arcade_game', objectId: obj.id, label: `🕹️ ${obj.label} 실행` };
             } else if (obj.type === 'jukebox') {
               best = { type: 'music_jukebox', objectId: obj.id, label: '🎵 음악방 주크박스 열기' };
+            } else if (obj.type === 'library_kiosk') {
+              best = { type: 'library_kiosk', objectId: obj.id, label: '📚 도서관 열람대 열기' };
             } else {
               best = {
                 type: 'sit',
@@ -2049,6 +2370,7 @@
         state.pendingDrivingPractice = false;
         state.pendingArcadeMachine = null;
         state.pendingMusicModal = false;
+        state.pendingLibraryModal = false;
         moving = true;
       } else if (state.moveTarget) {
         const dx = state.moveTarget.x - self.x;
@@ -2081,6 +2403,9 @@
           } else if (state.pendingMusicModal && state.roomId === 'music_room') {
             state.pendingMusicModal = false;
             openMusicRoomModal();
+          } else if (state.pendingLibraryModal && state.roomId === 'library') {
+            state.pendingLibraryModal = false;
+            openLibraryModal();
           }
         }
       }

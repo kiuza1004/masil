@@ -17,6 +17,7 @@ const JS_FILES = [
   'public/js/renderer.js',
   'public/js/musicStats.js',
   'public/js/musicPlayer.js',
+  'public/js/libraryReader.js',
   'public/js/mqttMini.js',
   'public/js/standaloneTransport.js',
   'public/js/app.js',
@@ -27,6 +28,7 @@ const REQUIRED_FILES = [
   'package.json',
   'public/index.html',
   'public/manifest.json',
+  'public/data/library_books.json',
   'public/icon.svg',
   'public/css/style.css'
 ];

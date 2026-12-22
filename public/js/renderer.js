@@ -10,6 +10,7 @@ window.MasilRenderer = (function () {
     DRIVING_SCHOOL_INTERIOR,
     ARCADE_INTERIOR,
     MUSIC_ROOM_INTERIOR,
+    LIBRARY_INTERIOR,
     WALLPAPER_MAP,
     EMOTE_EMOJI
   } = window.MasilWorld;
@@ -428,7 +429,81 @@ window.MasilRenderer = (function () {
       }
     }
 
+    function drawLibraryExterior(b, highlight) {
+      // 도서관 앞 정원 바닥
+      ctx.fillStyle = '#e4efe7';
+      roundRect(ctx, b.x - 14, b.y - 10, b.width + 28, b.height + 64, 16);
+      ctx.fill();
+      ctx.strokeStyle = '#97bf9f';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // 그림자 & 크림 벽돌 외벽
+      ctx.fillStyle = 'rgba(28, 42, 32, 0.16)';
+      roundRect(ctx, b.x + 8, b.y + 10, b.width, b.height, 12);
+      ctx.fill();
+
+      ctx.fillStyle = '#fffaf0';
+      roundRect(ctx, b.x, b.y + 28, b.width, b.height - 28, 10);
+      ctx.fill();
+      ctx.strokeStyle = '#2b6e4f';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // 포레스트 그린 지붕 간판
+      ctx.fillStyle = '#2b6e4f';
+      roundRect(ctx, b.x - 6, b.y, b.width + 12, 46, 10);
+      ctx.fill();
+      ctx.fillStyle = '#f4d35e';
+      ctx.fillRect(b.x + 4, b.y + 40, b.width - 8, 4);
+
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 13px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('📚 마실 도서관', b.x + b.width / 2, b.y + 22);
+
+      // 책장 창문 (색색 책 등) & 나무 출입문
+      ctx.fillStyle = '#d8e8dc';
+      roundRect(ctx, b.x + 16, b.y + 62, 78, 50, 6);
+      ctx.fill();
+      const spineColors = ['#e06d53', '#3b82f6', '#f4d35e', '#9c78b8', '#4f8a6e', '#e64980'];
+      spineColors.forEach((col, i) => {
+        ctx.fillStyle = col;
+        ctx.fillRect(b.x + 22 + i * 11, b.y + 72, 8, 34);
+      });
+
+      ctx.fillStyle = '#7f5539';
+      roundRect(ctx, b.x + 114, b.y + 70, 48, 84, 6);
+      ctx.fill();
+      ctx.fillStyle = '#f4d35e';
+      ctx.beginPath();
+      ctx.arc(b.x + 152, b.y + 112, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 입구 표지판
+      ctx.fillStyle = '#2b6e4f';
+      roundRect(ctx, b.doorX - 52, b.doorY - 12, 104, 22, 11);
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.fillText('📚 도서관 입구', b.doorX, b.doorY);
+
+      if (highlight) {
+        ctx.strokeStyle = '#f4d35e';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(b.doorX, b.doorY, 28, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+
     function drawCommercialBuilding(b, state, animTick) {
+      if (b.type === 'library') {
+        const isNear = state.activeAction && state.activeAction.buildingId === b.id;
+        drawLibraryExterior(b, isNear);
+        return;
+      }
       if (b.type === 'driving_school') {
         const isNear = state.activeAction && state.activeAction.buildingId === b.id;
         drawDrivingSchoolExterior(b, isNear);
@@ -652,7 +727,7 @@ window.MasilRenderer = (function () {
       ctx.arc(f.x, f.y, ripple, 0, Math.PI * 2);
       ctx.stroke();
 
-      // 상가 건물 (마실 카페, 운전교습소, 오락실, 동네 편의점)
+      // 상가 건물 (마실 도서관, 운전교습소, 오락실, 음악방)
       for (const b of TOWN_CONFIG.buildings) {
         drawCommercialBuilding(b, state, animTick);
       }
@@ -1198,6 +1273,141 @@ window.MasilRenderer = (function () {
       ctx.fillText('🚪 도시로 나가기', door.x, door.y);
     }
 
+    function drawLibraryInterior(state, animTick) {
+      const w = LIBRARY_INTERIOR.width;
+      const h = LIBRARY_INTERIOR.height;
+
+      // 바깥 거리 미리보기
+      ctx.fillStyle = '#cfe4c2';
+      ctx.fillRect(-700, -700, w + 1400, h + 1400);
+      ctx.fillStyle = '#e4efe7';
+      ctx.fillRect(-700, h + 28, w + 1400, 120);
+
+      // 실내 따뜻한 원목 마루
+      ctx.fillStyle = '#f5ecd8';
+      roundRect(ctx, 24, 24, w - 48, h - 48, 18);
+      ctx.fill();
+
+      // 독서 카펫
+      ctx.fillStyle = '#dfece2';
+      roundRect(ctx, 90, 150, w - 180, h - 226, 20);
+      ctx.fill();
+      ctx.strokeStyle = '#2b6e4f';
+      ctx.lineWidth = 3;
+      roundRect(ctx, 110, 170, w - 220, h - 266, 16);
+      ctx.stroke();
+
+      // 북쪽 서가 벽면 & 배너
+      ctx.fillStyle = '#dce9df';
+      roundRect(ctx, 24, 24, w - 48, 86, 14);
+      ctx.fill();
+      ctx.strokeStyle = '#2b6e4f';
+      ctx.lineWidth = 5;
+      roundRect(ctx, 24, 24, w - 48, h - 48, 18);
+      ctx.stroke();
+
+      ctx.fillStyle = '#2b6e4f';
+      roundRect(ctx, 185, 40, 390, 48, 10);
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 15px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('📚 마실 도서관 · 140편 서재', 380, 64);
+
+      // 대형 책장 4개 (상단 좌/우, 측면 좌/우)
+      const shelves = [
+        { x: 52, y: 122, w: 120, h: 36 },
+        { x: 588, y: 122, w: 120, h: 36 },
+        { x: 52, y: 175, w: 36, h: 110 },
+        { x: 672, y: 175, w: 36, h: 110 }
+      ];
+      const bookCols = ['#e06d53', '#3b82f6', '#f4d35e', '#9c78b8', '#4f8a6e', '#e64980'];
+      shelves.forEach((sh) => {
+        ctx.fillStyle = '#7f5539';
+        roundRect(ctx, sh.x, sh.y, sh.w, sh.h, 6);
+        ctx.fill();
+        if (sh.w > sh.h) {
+          for (let i = 0; i < 8; i += 1) {
+            ctx.fillStyle = bookCols[i % bookCols.length];
+            ctx.fillRect(sh.x + 8 + i * 13, sh.y + 6, 9, sh.h - 12);
+          }
+        } else {
+          for (let i = 0; i < 7; i += 1) {
+            ctx.fillStyle = bookCols[i % bookCols.length];
+            ctx.fillRect(sh.x + 6, sh.y + 8 + i * 14, sh.w - 12, 9);
+          }
+        }
+      });
+
+      // 독서 테이블 & 의자
+      for (const chair of LIBRARY_INTERIOR.objects.filter((o) => o.type === 'chair')) {
+        ctx.fillStyle = '#a47148';
+        roundRect(ctx, chair.x - 40, chair.y - 22, 80, 44, 8);
+        ctx.fill();
+        ctx.fillStyle = '#fffdf9';
+        roundRect(ctx, chair.x - 16, chair.y - 12, 32, 22, 3);
+        ctx.fill();
+      }
+
+      // 중앙 도서 열람대 (380, 235)
+      const kiosk = LIBRARY_INTERIOR.objects.find((o) => o.type === 'library_kiosk');
+      if (kiosk) {
+        const isNear = state.activeAction && state.activeAction.objectId === kiosk.id;
+        const pulse = Math.sin(animTick * 0.11) * 3;
+
+        ctx.fillStyle = isNear ? 'rgba(244, 211, 94, 0.36)' : 'rgba(43, 110, 79, 0.14)';
+        roundRect(ctx, kiosk.x - 95, kiosk.y - 72, 190, 140, 18);
+        ctx.fill();
+
+        // 열람대 책상 & 펼쳐진 책
+        ctx.fillStyle = '#7f5539';
+        roundRect(ctx, kiosk.x - 62, kiosk.y - 44, 124, 82, 14);
+        ctx.fill();
+        ctx.strokeStyle = '#f4d35e';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+
+        // 펼쳐진 도서
+        ctx.fillStyle = '#fffdf7';
+        roundRect(ctx, kiosk.x - 40, kiosk.y - 28, 38, 48, 4);
+        ctx.fill();
+        roundRect(ctx, kiosk.x + 2, kiosk.y - 28, 38, 48, 4);
+        ctx.fill();
+        ctx.strokeStyle = '#cbbca6';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(kiosk.x - 40, kiosk.y - 28, 38, 48);
+        ctx.strokeRect(kiosk.x + 2, kiosk.y - 28, 38, 48);
+
+        ctx.fillStyle = '#f4d35e';
+        roundRect(ctx, kiosk.x - 92, kiosk.y - 84 + pulse * 0.4, 184, 24, 12);
+        ctx.fill();
+        ctx.fillStyle = '#1b4332';
+        ctx.font = 'bold 11px sans-serif';
+        ctx.fillText('📚 도서 열람·읽어주기 (탭)', kiosk.x, kiosk.y - 72 + pulse * 0.4);
+
+        if (isNear) {
+          ctx.strokeStyle = '#f4d35e';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(kiosk.x, kiosk.y, 82, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+
+      // 출구 문
+      const door = LIBRARY_INTERIOR.exitDoor;
+      ctx.fillStyle = '#e06d53';
+      roundRect(ctx, door.x - 66, door.y - 20, 132, 40, 10);
+      ctx.fill();
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 12px sans-serif';
+      ctx.fillText('🚪 도시로 나가기', door.x, door.y);
+    }
+
     function drawMinimap(state, vw) {
       if (state.roomId !== 'town') return;
       const mw = 108;
@@ -1226,11 +1436,12 @@ window.MasilRenderer = (function () {
       ctx.fillStyle = 'rgba(151, 191, 139, 0.55)';
       ctx.fillRect(mx + p.x * sx, my + p.y * sy, p.width * sx, p.height * sy);
 
-      // 공용 건물 (운전교습소 / 오락실 / 음악방 강조)
+      // 공용 건물 (도서관 / 운전교습소 / 오락실 / 음악방 강조)
       for (const b of TOWN_CONFIG.buildings) {
         if (b.type === 'driving_school') ctx.fillStyle = '#245c94';
         else if (b.type === 'arcade') ctx.fillStyle = '#6c5ce7';
         else if (b.type === 'music_room') ctx.fillStyle = '#e64980';
+        else if (b.type === 'library') ctx.fillStyle = '#2b6e4f';
         else ctx.fillStyle = '#8c5a3c';
         ctx.fillRect(mx + b.x * sx, my + b.y * sy, Math.max(5, b.width * sx), Math.max(5, b.height * sy));
       }
@@ -1317,6 +1528,8 @@ window.MasilRenderer = (function () {
         drawArcadeInterior(state, animTick);
       } else if (state.roomId === 'music_room') {
         drawMusicRoomInterior(state, animTick);
+      } else if (state.roomId === 'library') {
+        drawLibraryInterior(state, animTick);
       } else {
         drawHouseInterior(state, animTick);
       }
