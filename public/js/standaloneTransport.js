@@ -1594,23 +1594,57 @@ window.MasilStandalone = (function () {
           const todayKey = musicStats.getKstDateKey();
           if (!musicLedger.hearts[todayKey]) musicLedger.hearts[todayKey] = {};
           const existing = musicLedger.hearts[todayKey][selfState.id];
-          if (existing) {
+          if (existing && !existing.cancelled && existing.songId) {
             fire('notice', {
-              message: `오늘(1일 1회)은 이미 [${existing.songTitle || existing.songId}]에 하트를 주셨습니다. (내일 0시에 초기화)`
+              message: `오늘(1일 1회)은 이미 [${existing.songTitle || existing.songId}]에 하트를 주셨습니다. 해당 곡의 ❤️를 눌러 취소 후 다시 선택할 수 있습니다.`
             });
             return;
           }
+          const nowTs = Date.now();
+          const prevUpdated = (existing && (Number(existing.updatedAt) || Number(existing.givenAt))) || 0;
           const vote = {
             songId: song.id,
             songTitle: String(song.title || song.id).slice(0, 80),
             userName: selfState.nickname,
-            givenAt: Date.now()
+            givenAt: nowTs,
+            updatedAt: Math.max(nowTs, prevUpdated + 1),
+            cancelled: false
           };
           musicLedger.hearts[todayKey][selfState.id] = vote;
           saveMusicLedger(channelName, musicLedger);
           emitMusicLedger();
           post('music_heart', { dateKey: todayKey, vote });
           fire('notice', { message: `💖 [${vote.songTitle}]에 오늘의 하트를 보냈습니다!` });
+        } else if (ev === 'music:cancel_heart') {
+          const todayKey = musicStats.getKstDateKey();
+          if (payload && payload.dateKey && String(payload.dateKey) !== todayKey) {
+            fire('notice', { message: '당일이 지난 하트는 취소할 수 없습니다.' });
+            return;
+          }
+          const dayMap = musicLedger.hearts[todayKey];
+          const existing = dayMap && dayMap[selfState.id];
+          if (!existing || existing.cancelled || !existing.songId) {
+            fire('notice', { message: '오늘 하트를 준 내역이 없습니다.' });
+            return;
+          }
+          const cancelledTitle = existing.songTitle || existing.songId;
+          const nowTs = Date.now();
+          const prevUpdated = Number(existing.updatedAt) || Number(existing.givenAt) || 0;
+          const vote = {
+            songId: '',
+            songTitle: '',
+            userName: selfState.nickname,
+            givenAt: 0,
+            updatedAt: Math.max(nowTs, prevUpdated + 1),
+            cancelled: true
+          };
+          dayMap[selfState.id] = vote;
+          saveMusicLedger(channelName, musicLedger);
+          emitMusicLedger();
+          post('music_heart', { dateKey: todayKey, vote });
+          fire('notice', {
+            message: `💔 [${cancelledTitle}] 하트를 취소했습니다. 오늘 다른 곡을 다시 선택할 수 있습니다.`
+          });
         } else if (ev === 'music:delete_song') {
           if (selfUser.role !== 'admin' && selfState.id !== ADMIN_ID) {
             fire('notice', { message: '관리자(kss_admin) 권한이 필요합니다.' });

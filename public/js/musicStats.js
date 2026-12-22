@@ -125,12 +125,17 @@
         const cleanDay = {};
         for (const [uid, vote] of Object.entries(dayMap)) {
           const cleanUid = sanitizeId(uid);
-          if (!cleanUid || !vote || !vote.songId) continue;
+          if (!cleanUid || !vote || (!vote.songId && !vote.cancelled)) continue;
+          const givenAt = Number(vote.givenAt) || 0;
+          const updatedAt = Number(vote.updatedAt) || givenAt;
+          const cancelled = Boolean(vote.cancelled || !vote.songId);
           cleanDay[cleanUid] = {
-            songId: String(vote.songId),
-            songTitle: String(vote.songTitle || '').slice(0, 80),
+            songId: cancelled ? '' : String(vote.songId),
+            songTitle: cancelled ? '' : String(vote.songTitle || '').slice(0, 80),
             userName: String(vote.userName || cleanUid).slice(0, 24),
-            givenAt: Number(vote.givenAt) || 0
+            givenAt: cancelled ? 0 : givenAt,
+            updatedAt,
+            cancelled
           };
         }
         if (Object.keys(cleanDay).length > 0) {
@@ -170,24 +175,28 @@
         const localDay = target.hearts[dateKey];
         for (const [uid, rawVote] of Object.entries(dayMap)) {
           const cleanUid = sanitizeId(uid);
-          if (!cleanUid || !rawVote || !rawVote.songId) continue;
+          if (!cleanUid || !rawVote || (!rawVote.songId && !rawVote.cancelled)) continue;
+          const givenAt = Number(rawVote.givenAt) || 0;
+          const updatedAt = Number(rawVote.updatedAt) || givenAt;
+          const cancelled = Boolean(rawVote.cancelled || !rawVote.songId);
           const nextVote = {
-            songId: String(rawVote.songId),
-            songTitle: String(rawVote.songTitle || '').slice(0, 80),
+            songId: cancelled ? '' : String(rawVote.songId),
+            songTitle: cancelled ? '' : String(rawVote.songTitle || '').slice(0, 80),
             userName: String(rawVote.userName || cleanUid).slice(0, 24),
-            givenAt: Number(rawVote.givenAt) || 0
+            givenAt: cancelled ? 0 : givenAt,
+            updatedAt,
+            cancelled
           };
           const existing = localDay[cleanUid];
           if (!existing) {
             localDay[cleanUid] = nextVote;
             changed = true;
-          } else if (
-            nextVote.givenAt > 0 &&
-            (existing.givenAt === 0 || nextVote.givenAt < existing.givenAt) &&
-            existing.songId !== nextVote.songId
-          ) {
-            localDay[cleanUid] = nextVote;
-            changed = true;
+          } else {
+            const prevUpdated = Number(existing.updatedAt) || Number(existing.givenAt) || 0;
+            if (nextVote.updatedAt > prevUpdated) {
+              localDay[cleanUid] = nextVote;
+              changed = true;
+            }
           }
         }
       }
@@ -224,7 +233,7 @@
     return map;
   }
 
-  function computeChartTop10(ledger, startKey, endKey, catalog) {
+  function aggregateHeartsInRange(ledger, startKey, endKey, catalog) {
     const deleted = (ledger && ledger.deletedSongs) || {};
     const heartsByDay = (ledger && ledger.hearts) || {};
     const catalogMap = catalog instanceof Map ? catalog : buildCatalogLookup(catalog);
@@ -232,9 +241,11 @@
     const agg = new Map();
 
     for (const [dateKey, dayMap] of Object.entries(heartsByDay)) {
-      if (dateKey < startKey || dateKey > endKey || !dayMap) continue;
+      if (startKey && dateKey < startKey) continue;
+      if (endKey && dateKey > endKey) continue;
+      if (!dayMap) continue;
       for (const vote of Object.values(dayMap)) {
-        if (!vote || !vote.songId) continue;
+        if (!vote || vote.cancelled || !vote.songId) continue;
         const sid = String(vote.songId);
         if (deleted[sid]) continue;
         const catSong = catalogMap.get(sid);
@@ -277,6 +288,19 @@
       }));
   }
 
+  function computeChartTop10(ledger, startKey, endKey, catalog) {
+    return aggregateHeartsInRange(ledger, startKey, endKey, catalog);
+  }
+
+  function computeTitleRankMap(ledger, catalog) {
+    const top10 = aggregateHeartsInRange(ledger, null, null, catalog);
+    const rankMap = {};
+    top10.forEach((item) => {
+      rankMap[item.songId] = item.rank;
+    });
+    return rankMap;
+  }
+
   function computePopularityMap(ledger, catalog) {
     const deleted = (ledger && ledger.deletedSongs) || {};
     const heartsByDay = (ledger && ledger.hearts) || {};
@@ -293,7 +317,7 @@
     for (const dayMap of Object.values(heartsByDay)) {
       if (!dayMap || typeof dayMap !== 'object') continue;
       for (const vote of Object.values(dayMap)) {
-        if (!vote || !vote.songId) continue;
+        if (!vote || vote.cancelled || !vote.songId) continue;
         const sid = String(vote.songId);
         if (deleted[sid]) continue;
         if (!map[sid]) {
@@ -311,10 +335,11 @@
     if (!cleanUid || !ledger || !ledger.hearts) return null;
     const todayKey = getKstDateKey(ts);
     const dayMap = ledger.hearts[todayKey];
-    if (!dayMap || !dayMap[cleanUid]) return null;
+    const vote = dayMap && dayMap[cleanUid];
+    if (!vote || vote.cancelled || !vote.songId) return null;
     return {
       dateKey: todayKey,
-      ...dayMap[cleanUid]
+      ...vote
     };
   }
 
@@ -354,7 +379,8 @@
           items: computeChartTop10(safeLedger, ranges.liveMonthly.startKey, ranges.liveMonthly.endKey, catalogMap)
         }
       },
-      popularityBySongId: computePopularityMap(safeLedger, catalog)
+      popularityBySongId: computePopularityMap(safeLedger, catalog),
+      rankBySongId: computeTitleRankMap(safeLedger, catalogMap)
     };
   }
 
@@ -369,6 +395,7 @@
     cloneLedger,
     mergeMusicLedger,
     computeChartTop10,
+    computeTitleRankMap,
     computePopularityMap,
     getUserTodayHeart,
     buildStatsSnapshot

@@ -270,9 +270,9 @@ class Store {
       this.db.musicLedger.hearts[dateKey] = {};
     }
     const existing = this.db.musicLedger.hearts[dateKey][cleanUid];
-    if (existing) {
+    if (existing && !existing.cancelled && existing.songId) {
       return {
-        error: `오늘(1일 1회)은 이미 [${existing.songTitle || existing.songId}]에 하트를 주셨습니다. (내일 0시에 초기화)`,
+        error: `오늘(1일 1회)은 이미 [${existing.songTitle || existing.songId}]에 하트를 주셨습니다. 해당 곡의 ❤️를 눌러 취소 후 다시 선택할 수 있습니다.`,
         alreadyUsed: true,
         existing
       };
@@ -282,11 +282,44 @@ class Store {
       songId,
       songTitle: String(song.title || songId).trim().slice(0, 80),
       userName: user.nickname,
-      givenAt: ts
+      givenAt: ts,
+      updatedAt: ts,
+      cancelled: false
     };
     this.db.musicLedger.hearts[dateKey][cleanUid] = vote;
     this._save();
     return { ok: true, dateKey, vote, ledger: this.getMusicLedger() };
+  }
+
+  cancelMusicHeart({ userId, dateKey, nowTs }) {
+    const cleanUid = this.sanitizeId(userId);
+    const user = this.db.users[cleanUid];
+    if (!user) return { error: '유효하지 않은 사용자입니다.' };
+
+    const ts = Number.isFinite(Number(nowTs)) ? Number(nowTs) : Date.now();
+    const todayKey = musicStats.getKstDateKey(ts);
+    if (dateKey && String(dateKey) !== todayKey) {
+      return { error: '당일이 지난 하트는 취소할 수 없습니다.' };
+    }
+
+    const dayMap = this.db.musicLedger.hearts[todayKey];
+    const existing = dayMap && dayMap[cleanUid];
+    if (!existing || existing.cancelled || !existing.songId) {
+      return { error: '오늘 하트를 준 내역이 없습니다.' };
+    }
+
+    const cancelledTitle = existing.songTitle || existing.songId;
+    const prevUpdated = Number(existing.updatedAt) || Number(existing.givenAt) || 0;
+    dayMap[cleanUid] = {
+      songId: '',
+      songTitle: '',
+      userName: user.nickname,
+      givenAt: 0,
+      updatedAt: Math.max(ts, prevUpdated + 1),
+      cancelled: true
+    };
+    this._save();
+    return { ok: true, dateKey: todayKey, cancelledTitle, ledger: this.getMusicLedger() };
   }
 
   deleteMusicSong({ userId, song }) {

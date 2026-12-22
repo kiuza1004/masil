@@ -543,6 +543,22 @@ function attachSocketHandlers(io, store) {
       socket.emit('notice', { type: 'success', message: `💖 [${result.vote.songTitle}]에 오늘의 하트를 보냈습니다!` });
     });
 
+    socket.on('music:cancel_heart', (payload) => {
+      const result = store.cancelMusicHeart({
+        userId: player.id,
+        dateKey: payload && payload.dateKey
+      });
+      if (result.error) {
+        socket.emit('notice', { type: 'info', message: result.error });
+        return;
+      }
+      io.emit('music:ledger', result.ledger);
+      socket.emit('notice', {
+        type: 'info',
+        message: `💔 [${result.cancelledTitle}] 하트를 취소했습니다. 오늘 다른 곡을 다시 선택할 수 있습니다.`
+      });
+    });
+
     socket.on('music:delete_song', (payload) => {
       const rawSong = payload && payload.song;
       const result = store.deleteMusicSong({ userId: player.id, song: rawSong });

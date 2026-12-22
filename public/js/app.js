@@ -1033,11 +1033,20 @@
     }
 
     musicMiniBar.classList.remove('hidden');
+    const rankMap = (musicStats && snap.musicLedger)
+      ? musicStats.computeTitleRankMap(snap.musicLedger, snap.catalog)
+      : {};
+    const formatTitlePlain = (song) => {
+      if (!song) return '';
+      const r = rankMap[song.id];
+      return r ? `[${r}위] ${song.title}` : song.title;
+    };
+
     if (isSolo) {
       const idxText = `${snap.soloIndex + 1}/${snap.soloQueue.length}`;
       musicMiniBar.innerHTML = `
         <div class="music-mini-info">
-          <div class="music-mini-title">🎧 ${escapeHtml(snap.soloCurrent.title)}</div>
+          <div class="music-mini-title">🎧 ${escapeHtml(formatTitlePlain(snap.soloCurrent))}</div>
           <div class="music-mini-sub">혼자 순차듣기 (${idxText})${townCur ? ' · 동네방송 대기' : ''}</div>
         </div>
         <div class="music-mini-actions">
@@ -1063,7 +1072,7 @@
 
     musicMiniBar.innerHTML = `
       <div class="music-mini-info">
-        <div class="music-mini-title">📢 ${escapeHtml(townCur.song.title)}</div>
+        <div class="music-mini-title">📢 ${escapeHtml(formatTitlePlain(townCur.song))}</div>
         <div class="music-mini-sub">${escapeHtml(subText)}</div>
       </div>
       <div class="music-mini-actions">
@@ -1171,12 +1180,24 @@
     }
   }
 
+  function formatSongTitleHtml(songId, rawTitle, rankMap) {
+    const r = rankMap && rankMap[songId];
+    if (!r) return escapeHtml(rawTitle);
+    return `<span class="title-rank-tag ${r <= 3 ? 'top3' : ''}">${r}위</span>${escapeHtml(rawTitle)}`;
+  }
+
+  function formatSongTitleText(songId, rawTitle, rankMap) {
+    const r = rankMap && rankMap[songId];
+    return r ? `[${r}위] ${rawTitle}` : rawTitle;
+  }
+
   function renderSongHeartBtn(song, popularityMap, todayHeart) {
     const count = (popularityMap[song.id] && popularityMap[song.id].hearts) || 0;
     const isMineToday = Boolean(todayHeart && todayHeart.songId === song.id);
     const usedElsewhere = Boolean(todayHeart && !isMineToday);
     const icon = isMineToday ? '❤️' : (count > 0 ? '♥' : '🤍');
-    return `<button class="heart-btn ${isMineToday ? 'mine' : ''} ${usedElsewhere ? 'used' : ''}" data-heart-song="${escapeHtml(song.id)}" type="button" title="하루 1번 1곡 하트 주기">${icon} ${count}</button>`;
+    const titleAttr = isMineToday ? '당일 하트 취소 후 재선택 가능 (클릭 시 취소)' : '하루 1번 1곡 하트 주기';
+    return `<button class="heart-btn ${isMineToday ? 'mine' : ''} ${usedElsewhere ? 'used' : ''}" data-heart-song="${escapeHtml(song.id)}" type="button" title="${titleAttr}">${icon} ${count}</button>`;
   }
 
   function openMusicRoomModal() {
@@ -1207,8 +1228,9 @@
     const ledger = snap.musicLedger || (musicStats ? musicStats.createEmptyLedger() : { hearts: {}, deletedSongs: {} });
     const stats = musicStats
       ? musicStats.buildStatsSnapshot(ledger, snap.catalog, Date.now())
-      : { todayKey: '', announced: {}, live: {}, popularityBySongId: {} };
+      : { todayKey: '', announced: {}, live: {}, popularityBySongId: {}, rankBySongId: {} };
     const popularityMap = stats.popularityBySongId || {};
+    const rankMap = stats.rankBySongId || {};
     const todayHeart = musicStats ? musicStats.getUserTodayHeart(ledger, state.user.id, Date.now()) : null;
 
     const headerHtml = `
@@ -1236,8 +1258,11 @@
       const isLive = state.statsViewMode === 'live';
       const setToRender = isLive ? stats.live : stats.announced;
       const heartBanner = todayHeart
-        ? `💖 오늘(${escapeHtml(stats.todayKey)}) 하트 완료: <strong>${escapeHtml(todayHeart.songTitle || todayHeart.songId)}</strong> · 내일 00:00 초기화`
-        : `🤍 오늘(${escapeHtml(stats.todayKey)}) 1곡을 골라 하트를 줄 수 있습니다 (1일 1회)`;
+        ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;flex-wrap:wrap;">
+            <span>💖 오늘(${escapeHtml(stats.todayKey)}) 하트: <strong>${escapeHtml(todayHeart.songTitle || todayHeart.songId)}</strong></span>
+            <button class="btn btn-ghost btn-sm" id="btnCancelTodayHeart" type="button" style="min-height:30px;">💔 당일 취소</button>
+          </div>`
+        : `🤍 오늘(${escapeHtml(stats.todayKey)}) 1곡을 골라 하트를 줄 수 있습니다 (당일 취소·재선택 가능)`;
 
       const renderChartBlock = (emoji, heading, subHeading, items) => {
         const rows = (items && items.length > 0)
@@ -1311,7 +1336,7 @@
         return `
           <div class="list-card">
             <div class="list-card-meta" style="min-width:0;flex:1;">
-              <span class="song-title-ellipsis">🎵 ${escapeHtml(s.title)}</span>
+              <span class="song-title-ellipsis">🎵 ${formatSongTitleHtml(s.id, s.title, rankMap)}</span>
               <span class="list-card-sub">누적 인기도: ${hearts === 0 ? '🤍 0하트 (인기도 낮음)' : `❤️ ${hearts}하트`}</span>
             </div>
             <button class="btn btn-danger btn-sm" data-admin-delete="${escapeHtml(s.id)}" type="button">🗑️ 삭제</button>
@@ -1349,7 +1374,7 @@
           <div class="list-card">
             <label class="song-check-row">
               <input type="checkbox" data-solo-check="${escapeHtml(s.id)}" ${checked ? 'checked' : ''}>
-              <span class="song-title-ellipsis">${isNow ? '▶ ' : ''}${escapeHtml(s.title)}</span>
+              <span class="song-title-ellipsis">${isNow ? '▶ ' : ''}${formatSongTitleHtml(s.id, s.title, rankMap)}</span>
             </label>
             <div style="display:flex;gap:4px;align-items:center;flex-shrink:0;">
               ${renderSongHeartBtn(s, popularityMap, todayHeart)}
@@ -1382,7 +1407,7 @@
         ? townQueue.map((q, idx) => `
           <div class="list-card">
             <div class="list-card-meta">
-              <span class="list-card-title">${idx + 1}. ${escapeHtml(q.song.title)}</span>
+              <span class="list-card-title">${idx + 1}. ${escapeHtml(formatSongTitleText(q.song.id, q.song.title, rankMap))}</span>
               <span class="list-card-sub">예약: ${escapeHtml(q.requestedByName)}</span>
             </div>
             ${q.requestedById === state.user.id ? '<button class="btn btn-ghost btn-sm" id="btnCancelMyReserve" type="button">예약 취소</button>' : ''}
@@ -1406,7 +1431,7 @@
         }
         return `
           <div class="list-card">
-            <span class="song-title-ellipsis" style="flex:1;">🎵 ${escapeHtml(s.title)}</span>
+            <span class="song-title-ellipsis" style="flex:1;">🎵 ${formatSongTitleHtml(s.id, s.title, rankMap)}</span>
             <div style="display:flex;gap:4px;align-items:center;flex-shrink:0;">
               ${renderSongHeartBtn(s, popularityMap, todayHeart)}
               ${actionBtn}
@@ -1416,7 +1441,7 @@
       }).join('');
 
       const townBannerTitle = townCur
-        ? `📢 재생 중: ${escapeHtml(townCur.song.title)}`
+        ? `📢 재생 중: ${escapeHtml(formatSongTitleText(townCur.song.id, townCur.song.title, rankMap))}`
         : (isSyncingTown ? '🟡 동네 음악 상태 확인 중...' : '📢 현재 동네 음악 대기 중');
       const townBannerSub = townCur
         ? `신청: ${escapeHtml(townCur.requestedByName)} · 한 번에 1곡씩 재생`
@@ -1478,17 +1503,26 @@
       });
     }
 
-    // 하트(♥) 버튼 바인딩 (혼자듣기/동네방송 공용)
+    // 하트(♥) 버튼 바인딩 (당일 하트 곡 재클릭 시 당일 한정 취소 가능)
     modalSheet.querySelectorAll('[data-heart-song]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const song = snap.catalog.find((s) => s.id === btn.dataset.heartSong);
-        if (song && state.socket) {
+        if (!song || !state.socket) return;
+        if (todayHeart && todayHeart.songId === song.id) {
+          state.socket.emit('music:cancel_heart', { dateKey: stats.todayKey });
+        } else {
           state.socket.emit('music:give_heart', { song });
         }
       });
     });
 
     if (isStatsTab) {
+      const cancelTodayBtn = document.getElementById('btnCancelTodayHeart');
+      if (cancelTodayBtn) {
+        cancelTodayBtn.addEventListener('click', () => {
+          if (state.socket) state.socket.emit('music:cancel_heart', { dateKey: stats.todayKey });
+        });
+      }
       document.getElementById('btnStatsAnnounced').addEventListener('click', () => {
         state.statsViewMode = 'announced';
         renderMusicRoomModalContent(musicPlayer.getSnapshot());
