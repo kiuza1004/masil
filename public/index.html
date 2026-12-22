@@ -16,7 +16,7 @@
   <section id="authScreen" class="auth-screen">
     <div class="auth-card">
       <div class="brand-header">
-        <span class="brand-badge">🏡 단독 주택가 가상공간</span>
+        <span class="brand-badge">🏡 단독 주택가 가상공간 <span id="authVersionBadge" class="version-pill">v1.2.0</span></span>
         <h1>마실 (Masil)</h1>
         <p>내 집에서 나와 이웃과 대화하고 교류해요</p>
         <p id="modeBadge" style="margin-top:6px;font-size:11px;color:#4f8a6e;font-weight:700;">연결 모드 확인 중...</p>
@@ -78,7 +78,10 @@
     <!-- 상단 위치 및 메뉴 HUD -->
     <header class="hud-top">
       <div class="hud-pill location-box">
-        <div id="locationTitle" class="location-title">내 집</div>
+        <div class="location-title-row">
+          <div id="locationTitle" class="location-title">내 집</div>
+          <span id="hudVersionBadge" class="version-pill">v1.2.0</span>
+        </div>
         <div id="locationSub" class="location-sub">접속 중...</div>
       </div>
 
@@ -145,6 +148,7 @@
     <div id="modalSheet" class="modal-sheet"></div>
   </div>
 
+  <script src="./js/versionInfo.js"></script>
   <script src="./js/worldData.js"></script>
   <script src="./js/joystick.js"></script>
   <script src="./js/renderer.js"></script>

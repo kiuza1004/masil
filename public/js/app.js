@@ -3223,8 +3223,25 @@
     }
   }
 
+  function renderVersionBadges(rawVer) {
+    const clean = String(rawVer || window.MASIL_VERSION || '1.0.0').replace(/^v/i, '').trim();
+    const label = `v${clean}`;
+    const authBadge = document.getElementById('authVersionBadge');
+    const hudBadge = document.getElementById('hudVersionBadge');
+    if (authBadge) authBadge.textContent = label;
+    if (hudBadge) hudBadge.textContent = label;
+  }
+
   async function boot() {
+    renderVersionBadges(window.MASIL_VERSION);
     initAuthSwatches();
+
+    fetch('./version.json', { cache: 'no-store' })
+      .then((res) => (res && res.ok ? res.json() : null))
+      .then((info) => {
+        if (info && info.version) renderVersionBadges(info.version);
+      })
+      .catch(() => { /* offline fallback uses window.MASIL_VERSION */ });
 
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('./sw.js').then((reg) => {

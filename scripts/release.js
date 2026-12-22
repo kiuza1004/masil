@@ -7,6 +7,7 @@ const { execFileSync } = require('child_process');
 const ROOT = path.join(__dirname, '..');
 const PKG_PATH = path.join(ROOT, 'package.json');
 const VERSION_JSON_PATH = path.join(ROOT, 'public', 'version.json');
+const VERSION_JS_PATH = path.join(ROOT, 'public', 'js', 'versionInfo.js');
 const SW_PATH = path.join(ROOT, 'public', 'sw.js');
 const CHANGELOG_PATH = path.join(ROOT, 'CHANGELOG.md');
 
@@ -89,6 +90,9 @@ function syncVersionFiles(options) {
     releasedAt: existingReleasedAt
   });
 
+  // 3. public/js/versionInfo.js 동기화 (브라우저 상단 버전 즉시 렌더링용)
+  fs.writeFileSync(VERSION_JS_PATH, `'use strict';\n\nwindow.MASIL_VERSION = '${ver}';\n`, 'utf8');
+
   return { version: ver, cacheName: expectedCache, releasedAt: existingReleasedAt };
 }
 
@@ -111,6 +115,14 @@ function verifyVersionConsistency() {
   const { cacheName } = extractSwCacheName();
   if (cacheName !== expectedCache) {
     throw new Error(`서비스워커 캐시 불일치: expected(${expectedCache}) != public/sw.js(${cacheName})`);
+  }
+
+  if (!fs.existsSync(VERSION_JS_PATH)) {
+    throw new Error('public/js/versionInfo.js 파일이 없습니다. npm run version:sync 를 실행하세요.');
+  }
+  const verJs = fs.readFileSync(VERSION_JS_PATH, 'utf8');
+  if (!verJs.includes(`'${ver}'`) && !verJs.includes(`"${ver}"`)) {
+    throw new Error(`클라이언트 버전 스크립트 불일치: expected(${ver}) != public/js/versionInfo.js`);
   }
 
   if (!fs.existsSync(CHANGELOG_PATH)) {
@@ -239,7 +251,7 @@ function main() {
     execFileSync(process.execPath, [path.join(__dirname, 'verify-build.js')], { cwd: ROOT, stdio: 'inherit' });
 
     if (doTag) {
-      runGit(['add', 'package.json', 'public/sw.js', 'public/version.json', 'CHANGELOG.md']);
+      runGit(['add', 'package.json', 'public/sw.js', 'public/version.json', 'public/js/versionInfo.js', 'CHANGELOG.md']);
       runGit(['commit', '-m', `chore(release): ${tagName}`]);
       runGit(['tag', '-a', tagName, '-m', `Release ${tagName}`]);
       console.log(`[Release] 커밋 및 태그 생성 완료: ${tagName}`);

@@ -318,12 +318,35 @@ html, body {
   max-width: 58vw;
 }
 
+.location-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
 .location-title {
   font-size: 14px;
   font-weight: 800;
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.version-pill {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #dff1e7;
+  border: 1px solid #b7dec9;
+  color: #2b6e4f;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.35;
+  letter-spacing: 0.2px;
 }
 
 .location-sub {

@@ -8,6 +8,7 @@ const CORE_ASSETS = [
   './version.json',
   './icon.svg',
   './css/style.css',
+  './js/versionInfo.js',
   './js/worldData.js',
   './js/joystick.js',
   './js/renderer.js',

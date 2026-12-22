@@ -12,6 +12,7 @@ const JS_FILES = [
   'server/socketHandler.js',
   'server/index.js',
   'public/sw.js',
+  'public/js/versionInfo.js',
   'public/js/worldData.js',
   'public/js/joystick.js',
   'public/js/renderer.js',
