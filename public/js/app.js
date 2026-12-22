@@ -1129,13 +1129,13 @@
       const prevScrollEl = document.getElementById('libReaderBody');
       const savedScroll = prevScrollEl ? prevScrollEl.scrollTop : 0;
 
+      const isActiveBookTts = isThisBookReading || isThisBookPaused;
       const parasHtml = selectedBook.paragraphs.map((p, idx) => {
-        const isActivePara = snap.ttsBookId === selectedBook.id && snap.ttsParaIndex === idx && snap.ttsStatus !== 'idle';
+        const isActivePara = isActiveBookTts && snap.ttsParaIndex === idx;
         const linesHtml = escapeHtml(p).replace(/\n/g, '<br>');
-        return `<p class="lib-para ${isActivePara ? 'active' : ''}" data-read-para="${idx}">${linesHtml}</p>`;
+        return `<p class="lib-para ${isActiveBookTts ? 'tts-ready' : ''} ${isActivePara ? 'active' : ''}" data-read-para="${idx}">${linesHtml}</p>`;
       }).join('');
 
-      const isActiveBookTts = snap.ttsBookId === selectedBook.id && snap.ttsStatus !== 'idle';
       const progressText = (isActiveBookTts && snap.ttsTotalChunks > 0)
         ? `${Math.min(snap.ttsChunkIndex + 1, snap.ttsTotalChunks)}/${snap.ttsTotalChunks} 구간`
         : '';
@@ -1172,7 +1172,7 @@
                 }
                 ${(isThisBookReading || isThisBookPaused) ? '<button class="btn btn-ghost btn-sm" id="btnLibStop" type="button">⏹ 정지</button>' : ''}
                 ${moodBadgeHtml}
-                <span style="font-size:11px;color:var(--muted);font-weight:700;">${escapeHtml(progressText || '문단을 누르면 그곳부터 읽습니다')}</span>
+                <span style="font-size:11px;color:var(--muted);font-weight:700;">${escapeHtml(progressText || '눈으로 읽기 모드 (음성은 글 읽어주기로 시작)')}</span>
               </div>
               <div style="display:flex;gap:4px;align-items:center;">
                 ${[0.8, 1.0, 1.2, 1.5].map((r) => `
@@ -1276,13 +1276,13 @@
       if (sysVoiceSel) {
         sysVoiceSel.addEventListener('change', () => libraryReader.setSystemVoice(sysVoiceSel.value));
       }
-      modalSheet.querySelectorAll('[data-read-para]').forEach((pEl) => {
-        pEl.addEventListener('click', () => {
-          if (snap.ttsSupported) {
+      if (isActiveBookTts && snap.ttsSupported) {
+        modalSheet.querySelectorAll('[data-read-para]').forEach((pEl) => {
+          pEl.addEventListener('click', () => {
             libraryReader.startReading(selectedBook, Number(pEl.dataset.readPara));
-          }
+          });
         });
-      });
+      }
 
       const prevBtn = document.getElementById('btnLibPrevBook');
       if (prevBtn && prevBook) {

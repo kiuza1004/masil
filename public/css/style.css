@@ -529,8 +529,12 @@ html, body {
   padding: 6px 8px;
   border-radius: 8px;
   border-left: 3px solid transparent;
-  cursor: pointer;
+  cursor: text;
   transition: background-color 0.15s ease;
+}
+
+.lib-para.tts-ready {
+  cursor: pointer;
 }
 
 .lib-para:last-child {
