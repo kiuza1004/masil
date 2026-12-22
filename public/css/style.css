@@ -1164,30 +1164,225 @@ html, body {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-height: 240px;
+  max-height: min(44dvh, 300px);
   overflow-y: auto;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
 }
 
 .guestbook-entry {
-  background: #f8f4ec;
-  border: 1px solid var(--border);
-  border-radius: 12px;
+  background: #fffdf5;
+  border: 1px solid #e6d7b9;
+  border-left: 4px solid #d4a373;
+  border-radius: 10px;
   padding: 9px 11px;
+}
+
+.guestbook-entry.pinned {
+  background: #fff8db;
+  border-color: #f0c965;
+  border-left-color: #e67700;
 }
 
 .guestbook-entry-head {
   display: flex;
   justify-content: space-between;
+  align-items: center;
+  gap: 6px;
   font-size: 11px;
   color: var(--muted);
   margin-bottom: 4px;
 }
 
+.guestbook-entry-title {
+  font-size: 13px;
+  font-weight: 800;
+  color: #3a2e25;
+  margin-bottom: 4px;
+}
+
 .guestbook-entry-msg {
   font-size: 13px;
-  line-height: 1.4;
+  line-height: 1.5;
   word-break: break-word;
+  white-space: pre-wrap;
+  background-image: linear-gradient(transparent calc(1.5em - 1px), rgba(190, 175, 148, 0.25) 1.5em);
+  background-size: 100% 1.5em;
+}
+
+.notepad-notice {
+  background: #fff9db;
+  border: 1px dashed #e6b84c;
+  border-radius: 10px;
+  padding: 7px 10px;
+  font-size: 12px;
+  color: #5c4410;
+  margin-bottom: 8px;
+  white-space: pre-wrap;
+}
+
+.notepad-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: #faf5e8;
+  border: 1px solid #e6d7b9;
+  border-radius: 12px;
+  padding: 8px 10px;
+}
+
+.notepad-input,
+.notepad-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 7px 9px;
+  font-family: inherit;
+  font-size: 13px;
+  background: #fffdf9;
+  color: var(--text);
+}
+
+.notepad-textarea {
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.notepad-actions-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.memo-card-actions {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed #eadec7;
+}
+
+.pin-badge {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #f59f00;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  margin-right: 4px;
+}
+
+.community-admin-box {
+  margin-bottom: 8px;
+  background: #f7f3eb;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 7px 10px;
+}
+
+.community-admin-box summary {
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.board-post-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: min(50dvh, 360px);
+  overflow-y: auto;
+  margin-bottom: 8px;
+}
+
+.board-post-row {
+  text-align: left;
+  width: 100%;
+  background: #fffdf8;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  padding: 9px 11px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.board-post-row.pinned {
+  background: #fff9db;
+  border-color: #f0c965;
+}
+
+.board-post-title {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.board-post-preview {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.board-post-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.board-detail-card {
+  background: #fffdf8;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 11px 12px;
+  margin-bottom: 10px;
+}
+
+.board-detail-body {
+  font-size: 13px;
+  line-height: 1.62;
+  white-space: pre-wrap;
+  word-break: break-word;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+}
+
+.board-comments-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 175px;
+  overflow-y: auto;
+  margin-bottom: 8px;
+}
+
+.board-comment-item {
+  background: #f8f4ec;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 7px 9px;
+  font-size: 12px;
+}
+
+.icon-pill-btn.board-cta {
+  background: #fff3bf;
+  border-color: #f59f00;
+  color: #5c3d00;
+}
+
+.icon-pill-btn.guestbook-cta {
+  background: #f3f0ff;
+  border-color: #b197fc;
+  color: #3b2678;
 }
 
 .toggle-row {

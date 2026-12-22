@@ -905,6 +905,52 @@ window.MasilRenderer = (function () {
       ctx.fillText('▼ 여기를 탭하면 밖으로 나가요', door.x, door.y - 34 + bounce);
     }
 
+    function drawFacilityGuestbook(interior, state, animTick) {
+      const gb = (interior && interior.objects || []).find((o) => o.type === 'guestbook');
+      if (!gb) return;
+      const isNear = state.activeAction && state.activeAction.objectId === gb.id;
+      const pulse = Math.sin(animTick * 0.1) * 2.5;
+
+      // 테이블 & 방명록 노트
+      ctx.fillStyle = '#8b5e3c';
+      roundRect(ctx, gb.x - 42, gb.y - 24, 84, 48, 8);
+      ctx.fill();
+      ctx.fillStyle = '#fff9db';
+      roundRect(ctx, gb.x - 24, gb.y - 16, 48, 30, 4);
+      ctx.fill();
+      ctx.strokeStyle = '#d4a373';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(gb.x - 24, gb.y - 16, 48, 30);
+
+      // 노트 줄무늬
+      ctx.strokeStyle = '#b0c4de';
+      ctx.lineWidth = 1;
+      for (let ly = -8; ly <= 8; ly += 6) {
+        ctx.beginPath();
+        ctx.moveTo(gb.x - 18, gb.y + ly);
+        ctx.lineTo(gb.x + 18, gb.y + ly);
+        ctx.stroke();
+      }
+
+      // 상단 라벨 배지
+      ctx.fillStyle = '#fff3bf';
+      roundRect(ctx, gb.x - 46, gb.y - 52 + pulse * 0.35, 92, 20, 10);
+      ctx.fill();
+      ctx.fillStyle = '#5c3d2e';
+      ctx.font = 'bold 10px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('📝 방명록 (탭)', gb.x, gb.y - 42 + pulse * 0.35);
+
+      if (isNear) {
+        ctx.strokeStyle = '#f4d35e';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(gb.x, gb.y, 48, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+
     function drawDrivingSchoolInterior(state, animTick) {
       const w = DRIVING_SCHOOL_INTERIOR.width;
       const h = DRIVING_SCHOOL_INTERIOR.height;
@@ -1006,6 +1052,8 @@ window.MasilRenderer = (function () {
           ctx.stroke();
         }
       });
+
+      drawFacilityGuestbook(DRIVING_SCHOOL_INTERIOR, state, animTick);
 
       // 출구 문
       const door = DRIVING_SCHOOL_INTERIOR.exitDoor;
@@ -1135,6 +1183,8 @@ window.MasilRenderer = (function () {
         }
       });
 
+      drawFacilityGuestbook(ARCADE_INTERIOR, state, animTick);
+
       // 출구 문
       const door = ARCADE_INTERIOR.exitDoor;
       ctx.fillStyle = '#e06d53';
@@ -1259,6 +1309,8 @@ window.MasilRenderer = (function () {
           ctx.stroke();
         }
       }
+
+      drawFacilityGuestbook(MUSIC_ROOM_INTERIOR, state, animTick);
 
       // 출구 문
       const door = MUSIC_ROOM_INTERIOR.exitDoor;
@@ -1394,6 +1446,8 @@ window.MasilRenderer = (function () {
           ctx.stroke();
         }
       }
+
+      drawFacilityGuestbook(LIBRARY_INTERIOR, state, animTick);
 
       // 출구 문
       const door = LIBRARY_INTERIOR.exitDoor;

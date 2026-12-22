@@ -77,7 +77,8 @@ const DRIVING_SCHOOL_INTERIOR = {
   objects: [
     { id: 'sim_1', type: 'simulator', label: '운전연습 시뮬레이터 1번', x: 220, y: 245, interactRadius: 86 },
     { id: 'sim_2', type: 'simulator', label: '운전연습 시뮬레이터 2번', x: 540, y: 245, interactRadius: 86 },
-    { id: 'driving_chair', type: 'chair', label: '교습소 대기 의자', x: 380, y: 205, interactRadius: 58 }
+    { id: 'driving_chair', type: 'chair', label: '교습소 대기 의자', x: 380, y: 205, interactRadius: 58 },
+    { id: 'guestbook_driving_school', type: 'guestbook', label: '운전교습소 방명록', x: 645, y: 410, interactRadius: 72 }
   ]
 };
 
@@ -109,7 +110,8 @@ const ARCADE_INTERIOR = {
       y: 250,
       interactRadius: 88
     },
-    { id: 'arcade_sofa', type: 'chair', label: '오락실 대기 의자', x: 380, y: 205, interactRadius: 58 }
+    { id: 'arcade_sofa', type: 'chair', label: '오락실 대기 의자', x: 380, y: 205, interactRadius: 58 },
+    { id: 'guestbook_arcade', type: 'guestbook', label: '오락실 방명록', x: 645, y: 410, interactRadius: 72 }
   ]
 };
 
@@ -130,7 +132,8 @@ const MUSIC_ROOM_INTERIOR = {
   objects: [
     { id: 'jukebox_main', type: 'jukebox', label: '마실 주크박스 (음악 듣기)', x: 380, y: 235, interactRadius: 96 },
     { id: 'music_chair_l', type: 'chair', label: '감상 소파 (좌)', x: 205, y: 295, interactRadius: 60 },
-    { id: 'music_chair_r', type: 'chair', label: '감상 소파 (우)', x: 555, y: 295, interactRadius: 60 }
+    { id: 'music_chair_r', type: 'chair', label: '감상 소파 (우)', x: 555, y: 295, interactRadius: 60 },
+    { id: 'guestbook_music_room', type: 'guestbook', label: '음악방 방명록', x: 645, y: 410, interactRadius: 72 }
   ]
 };
 
@@ -144,7 +147,8 @@ const LIBRARY_INTERIOR = {
   objects: [
     { id: 'library_kiosk', type: 'library_kiosk', label: '도서 열람대 (274편 책장)', x: 380, y: 235, interactRadius: 96 },
     { id: 'library_chair_l', type: 'chair', label: '독서 테이블 (좌)', x: 200, y: 295, interactRadius: 60 },
-    { id: 'library_chair_r', type: 'chair', label: '독서 테이블 (우)', x: 560, y: 295, interactRadius: 60 }
+    { id: 'library_chair_r', type: 'chair', label: '독서 테이블 (우)', x: 560, y: 295, interactRadius: 60 },
+    { id: 'guestbook_library', type: 'guestbook', label: '도서관 방명록', x: 645, y: 410, interactRadius: 72 }
   ]
 };
 

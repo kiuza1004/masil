@@ -56,6 +56,8 @@
   const btnArcadeFighter = document.getElementById('btnArcadeFighter');
   const btnMusicRoomOpen = document.getElementById('btnMusicRoomOpen');
   const btnLibraryOpen = document.getElementById('btnLibraryOpen');
+  const btnTownBoardOpen = document.getElementById('btnTownBoardOpen');
+  const btnRoomGuestbook = document.getElementById('btnRoomGuestbook');
   const btnHouseSettings = document.getElementById('btnHouseSettings');
   const btnContextAction = document.getElementById('btnContextAction');
   const musicMiniBar = document.getElementById('musicMiniBar');
@@ -99,6 +101,18 @@
     pendingArcadeMachine: null,
     pendingMusicModal: false,
     pendingLibraryModal: false,
+    pendingBoardModal: false,
+    pendingGuestbookTarget: null,
+    guestbookModalOpen: false,
+    guestbookModalScopeKey: '',
+    guestbookData: null,
+    guestbookEditingId: null,
+    boardModalOpen: false,
+    boardData: null,
+    boardView: 'list',
+    boardActivePostId: null,
+    boardEditingPostId: null,
+    boardQuery: '',
     musicModalTab: 'solo', // 'solo' | 'town' | 'stats' | 'admin'
     statsViewMode: 'announced', // 'announced' | 'live'
     musicModalOpen: false,
@@ -188,6 +202,8 @@
   }
 
   function openModal(html, options) {
+    state.guestbookModalOpen = false;
+    state.boardModalOpen = false;
     modalSheet.classList.toggle('modal-wide', Boolean(options && options.wide));
     modalSheet.innerHTML = html;
     modalBackdrop.classList.remove('hidden');
@@ -198,6 +214,13 @@
   function closeModal() {
     state.musicModalOpen = false;
     state.libraryModalOpen = false;
+    state.guestbookModalOpen = false;
+    state.guestbookModalScopeKey = '';
+    state.guestbookEditingId = null;
+    state.boardModalOpen = false;
+    state.boardView = 'list';
+    state.boardActivePostId = null;
+    state.boardEditingPostId = null;
     libraryReader.stopReading();
     modalBackdrop.classList.add('hidden');
     modalSheet.classList.remove('modal-wide');
@@ -573,7 +596,20 @@
     });
 
     socket.on('guestbook:list', (data) => {
-      renderGuestbookModal(data);
+      if (!data) return;
+      state.guestbookData = data;
+      const matchesOpen = state.guestbookModalOpen && state.guestbookModalScopeKey && data.scopeKey === state.guestbookModalScopeKey;
+      if (data.openModal || matchesOpen) {
+        renderGuestbookModal(data);
+      }
+    });
+
+    socket.on('board:list', (data) => {
+      if (!data) return;
+      state.boardData = data;
+      if (data.openModal || state.boardModalOpen) {
+        renderTownBoardModal(data);
+      }
     });
 
     socket.on('music:state', (musicState) => {
@@ -611,6 +647,10 @@
     state.selectedPlayerId = null;
     state.musicModalTab = 'solo';
     state.statsViewMode = 'announced';
+    state.guestbookData = null;
+    state.boardData = null;
+    state.pendingBoardModal = false;
+    state.pendingGuestbookTarget = null;
     state.players.clear();
     musicPlayer.resetOnLogout();
     if (musicMiniBar) {
@@ -638,6 +678,8 @@
     if (btnArcadeFighter) btnArcadeFighter.classList.toggle('hidden', !isArcade);
     if (btnMusicRoomOpen) btnMusicRoomOpen.classList.toggle('hidden', !isMusicRoom);
     if (btnLibraryOpen) btnLibraryOpen.classList.toggle('hidden', !isLibrary);
+    if (btnTownBoardOpen) btnTownBoardOpen.classList.toggle('hidden', !isTown);
+    if (btnRoomGuestbook) btnRoomGuestbook.classList.toggle('hidden', isTown);
     btnHouseSettings.classList.toggle('hidden', !isMyHouse);
 
     const netBaseTag = state.mode === 'server'
@@ -754,8 +796,34 @@
   if (btnMusicRoomOpen) {
     btnMusicRoomOpen.addEventListener('click', openMusicRoomModal);
   }
+  function openCurrentRoomGuestbook() {
+    if (!state.socket || !state.roomId) return;
+    state.guestbookEditingId = null;
+    if (state.roomId.startsWith('house:')) {
+      const ownerId = state.roomId.slice('house:'.length);
+      state.socket.emit('guestbook:get', { scope: 'house', ownerId });
+    } else if (PUBLIC_INTERIORS[state.roomId]) {
+      state.socket.emit('guestbook:get', { scope: 'facility', facilityId: state.roomId });
+    }
+  }
+
+  function openTownBoardModal() {
+    if (!state.socket) return;
+    state.boardView = 'list';
+    state.boardActivePostId = null;
+    state.boardEditingPostId = null;
+    state.boardQuery = '';
+    state.socket.emit('board:get');
+  }
+
   if (btnLibraryOpen) {
     btnLibraryOpen.addEventListener('click', openLibraryModal);
+  }
+  if (btnTownBoardOpen) {
+    btnTownBoardOpen.addEventListener('click', openTownBoardModal);
+  }
+  if (btnRoomGuestbook) {
+    btnRoomGuestbook.addEventListener('click', openCurrentRoomGuestbook);
   }
 
   btnLogout.addEventListener('click', logout);
@@ -791,10 +859,9 @@
     } else if (act.type === 'library_kiosk') {
       openLibraryModal();
     } else if (act.type === 'board') {
-      state.socket.emit('guestbook:get', { scope: 'town' });
+      openTownBoardModal();
     } else if (act.type === 'guestbook') {
-      const ownerId = state.roomId.slice('house:'.length);
-      state.socket.emit('guestbook:get', { scope: 'house', ownerId });
+      openCurrentRoomGuestbook();
     } else if (act.type === 'sit') {
       const self = state.players.get(state.user.id);
       if (self && self.pose === 'sit') {
@@ -834,6 +901,8 @@
         state.pendingArcadeMachine = null;
         state.pendingMusicModal = false;
         state.pendingLibraryModal = false;
+        state.pendingBoardModal = false;
+        state.pendingGuestbookTarget = null;
         openPlayerInteractionModal(p);
         return;
       }
@@ -850,6 +919,8 @@
         state.pendingArcadeMachine = null;
         state.pendingMusicModal = false;
         state.pendingLibraryModal = false;
+        state.pendingBoardModal = false;
+        state.pendingGuestbookTarget = null;
         state.moveTarget = { x: door.x, y: door.y - 12 };
         return;
       }
@@ -919,8 +990,48 @@
       }
     }
 
-    // 3. 마을에서 공용 건물(운전교습소/오락실/음악방) 또는 주택 대문/건물을 탭한 경우 입구 앞으로 이동
+    // 2-5. 집 또는 이용시설 내 방명록 테이블을 탭하면 이동 후 자동 열기
+    if (state.roomId.startsWith('house:') || PUBLIC_INTERIORS[state.roomId]) {
+      const interior = PUBLIC_INTERIORS[state.roomId] || HOUSE_INTERIOR;
+      const gb = (interior.objects || []).find((o) => o.type === 'guestbook');
+      if (gb && Math.hypot(worldPos.x - gb.x, worldPos.y - gb.y) <= 72) {
+        const self = state.players.get(state.user.id);
+        state.selectedPlayerId = null;
+        state.pendingExitHouse = false;
+        state.pendingDrivingPractice = false;
+        state.pendingArcadeMachine = null;
+        state.pendingMusicModal = false;
+        state.pendingLibraryModal = false;
+        state.pendingBoardModal = false;
+        if (self && Math.hypot(self.x - gb.x, self.y - gb.y) < gb.interactRadius) {
+          openCurrentRoomGuestbook();
+        } else {
+          state.pendingGuestbookTarget = { objectId: gb.id };
+          state.moveTarget = { x: gb.x, y: Math.min(interior.walkBounds.maxY, gb.y + 42) };
+          showToast(`📝 ${gb.label}으로 이동합니다.`, 1800);
+        }
+        return;
+      }
+    }
+
+    // 3. 마을에서 공용 건물(운전교습소/오락실/음악방), 마을 게시판, 또는 주택 대문/건물을 탭한 경우
     if (state.roomId === 'town') {
+      const boardObj = TOWN_CONFIG.objects.find((o) => o.type === 'board');
+      if (boardObj && Math.hypot(worldPos.x - boardObj.x, worldPos.y - boardObj.y) <= 68) {
+        const self = state.players.get(state.user.id);
+        state.pendingExitHouse = false;
+        state.pendingEnterHouseId = null;
+        state.pendingEnterBuildingId = null;
+        state.pendingGuestbookTarget = null;
+        if (self && Math.hypot(self.x - boardObj.x, self.y - boardObj.y) < boardObj.interactRadius) {
+          openTownBoardModal();
+        } else {
+          state.pendingBoardModal = true;
+          state.moveTarget = { x: boardObj.x, y: boardObj.y + 44 };
+          showToast('📋 마을 게시판으로 이동합니다.', 1800);
+        }
+        return;
+      }
       for (const b of TOWN_CONFIG.buildings) {
         if (!PUBLIC_INTERIORS[b.id]) continue;
         const padBottom = b.type === 'driving_school' ? 160 : 64;
@@ -962,6 +1073,8 @@
     state.pendingArcadeMachine = null;
     state.pendingMusicModal = false;
     state.pendingLibraryModal = false;
+    state.pendingBoardModal = false;
+    state.pendingGuestbookTarget = null;
     state.canvasDragging = true;
     state.moveTarget = clampLocal(worldPos.x, worldPos.y);
   });
@@ -2194,42 +2307,566 @@
     });
   }
 
+  function formatBoardTime(isoOrMs, withYear) {
+    const dt = new Date(isoOrMs || Date.now());
+    if (Number.isNaN(dt.getTime())) return '';
+    return dt.toLocaleString('ko-KR', withYear
+      ? { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }
+      : { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+  }
+
   function renderGuestbookModal(data) {
-    const title = data.scope === 'town' ? '📋 마을 공용 게시판' : '📖 집 방명록';
-    const entriesHtml = (data.entries || []).map((entry) => `
-      <div class="guestbook-entry">
-        <div class="guestbook-entry-head">
-          <strong>${escapeHtml(entry.authorName)}</strong>
-          <span>${new Date(entry.createdAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}</span>
+    if (!data || !state.user) return;
+    if (data.scope === 'town') {
+      renderTownBoardModal(data);
+      return;
+    }
+
+    const communityStore = window.MasilCommunityStore;
+    const targetId = data.scope === 'facility' ? data.facilityId : data.ownerId;
+    const canManage = communityStore
+      ? communityStore.canManageScope(data.scope, targetId, state.user.id)
+      : Boolean(data.canManage);
+    const settings = data.settings || { notice: '', allowVisitorWrite: true };
+    const entries = Array.isArray(data.entries) ? data.entries : [];
+
+    let heading = '📝 집 방명록 (메모장)';
+    if (data.scope === 'facility') {
+      heading = `📝 ${data.facilityLabel || '시설 방명록'}`;
+    } else if (data.ownerId) {
+      const hObj = (state.houses || []).find((h) => h.ownerId === data.ownerId);
+      const houseName = (hObj && hObj.title) || (state.houseMeta && state.houseMeta.ownerId === data.ownerId ? state.houseMeta.title : '') || `${data.ownerId}님의 집`;
+      heading = `📝 ${houseName} 방명록`;
+    }
+
+    const roleBadgeHtml = canManage
+      ? `<span class="admin-badge">${data.scope === 'house' ? '🏠 방 주인 권한' : '👑 관리자 권한'}</span>`
+      : '';
+    const permissionHint = data.scope === 'house'
+      ? '이 방명록은 방 주인이 관리합니다.'
+      : '이 이용시설 방명록은 관리자(kss_admin)가 관리합니다.';
+
+    const noticeHtml = settings.notice
+      ? `<div class="notepad-notice">📌 <strong>안내 메모:</strong> ${escapeHtml(settings.notice)}</div>`
+      : '';
+
+    const adminControlsHtml = canManage
+      ? `
+        <details class="community-admin-box">
+          <summary>⚙️ ${data.scope === 'house' ? '방 주인 방명록 관리' : '관리자 방명록 관리'}</summary>
+          <div style="margin-top:8px;display:flex;flex-direction:column;gap:8px;">
+            <label style="display:flex;align-items:center;justify-content:space-between;font-size:12px;font-weight:700;">
+              <span>방문자 메모 작성 허용</span>
+              <input id="chkGbAllowVisitor" class="switch-input" type="checkbox" ${settings.allowVisitorWrite !== false ? 'checked' : ''}>
+            </label>
+            <div style="display:flex;gap:6px;">
+              <input id="inputGbNotice" class="notepad-input" type="text" maxlength="140" value="${escapeHtml(settings.notice || '')}" placeholder="방명록 상단 안내 메모 (선택)">
+              <button class="btn btn-primary btn-sm" id="btnSaveGbNotice" type="button">저장</button>
+            </div>
+            <button class="btn btn-ghost btn-sm" id="btnClearAllGb" type="button" style="color:#c93b2b;">🧹 방명록 메모 전체 비우기</button>
+          </div>
+        </details>
+      `
+      : '';
+
+    const entriesHtml = entries.map((entry) => {
+      const bodyText = entry.content !== undefined ? entry.content : entry.message;
+      const isEditing = canManage && state.guestbookEditingId === entry.id;
+      if (isEditing) {
+        return `
+          <div class="guestbook-entry ${entry.pinned ? 'pinned' : ''}">
+            <div style="display:flex;flex-direction:column;gap:6px;">
+              <input class="notepad-input" id="gbEditTitleInput" type="text" maxlength="50" value="${escapeHtml(entry.title || '')}" placeholder="메모 제목 (선택)">
+              <textarea class="notepad-textarea" id="gbEditContentInput" rows="3" maxlength="600">${escapeHtml(bodyText || '')}</textarea>
+              <div style="display:flex;gap:6px;justify-content:flex-end;">
+                <button class="btn btn-ghost btn-sm" id="btnGbEditCancel" type="button">취소</button>
+                <button class="btn btn-primary btn-sm" data-gb-save-edit="${escapeHtml(entry.id)}" type="button">저장</button>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      const manageBtns = canManage
+        ? `
+          <div class="memo-card-actions">
+            <button class="btn btn-ghost btn-sm" data-gb-pin="${escapeHtml(entry.id)}" type="button">${entry.pinned ? '고정 해제' : '📌 상단 고정'}</button>
+            <button class="btn btn-ghost btn-sm" data-gb-edit="${escapeHtml(entry.id)}" type="button">✏️ 수정</button>
+            <button class="btn btn-ghost btn-sm" data-gb-delete="${escapeHtml(entry.id)}" type="button" style="color:#c93b2b;">🗑️ 삭제</button>
+          </div>
+        `
+        : '';
+
+      return `
+        <div class="guestbook-entry ${entry.pinned ? 'pinned' : ''}">
+          <div class="guestbook-entry-head">
+            <span>
+              ${entry.pinned ? '<span class="pin-badge">📌 고정</span>' : ''}
+              <strong>${escapeHtml(entry.authorName)}</strong>
+              <span style="opacity:0.75;">(@${escapeHtml(entry.authorId)})</span>
+            </span>
+            <span>${escapeHtml(formatBoardTime(entry.createdAt, false))}</span>
+          </div>
+          ${entry.title ? `<div class="guestbook-entry-title">${escapeHtml(entry.title)}</div>` : ''}
+          <div class="guestbook-entry-msg">${escapeHtml(bodyText)}</div>
+          ${manageBtns}
         </div>
-        <div class="guestbook-entry-msg">${escapeHtml(entry.message)}</div>
-      </div>
-    `).join('');
+      `;
+    }).join('');
+
+    const canWrite = canManage || settings.allowVisitorWrite !== false;
+    const writeFormHtml = canWrite
+      ? `
+        <form id="guestbookForm" class="notepad-form">
+          <input id="gbTitleInput" class="notepad-input" type="text" maxlength="50" placeholder="메모 제목 (선택)">
+          <textarea id="gbContentInput" class="notepad-textarea" rows="3" maxlength="600" placeholder="메모장처럼 자유롭게 글을 남겨보세요 (줄바꿈 지원)" required></textarea>
+          <div class="notepad-actions-row">
+            ${canManage
+              ? '<label style="display:flex;align-items:center;gap:5px;font-size:12px;font-weight:700;"><input id="chkGbNewPin" type="checkbox"> 📌 상단 고정으로 등록</label>'
+              : `<span style="font-size:11px;color:var(--muted);">${escapeHtml(permissionHint)}</span>`
+            }
+            <button class="btn btn-primary btn-sm" type="submit">📝 메모 남기기</button>
+          </div>
+        </form>
+      `
+      : `<p style="margin:0;font-size:12px;color:var(--muted);text-align:center;">${escapeHtml(data.scope === 'house' ? '방 주인이 방문자 방명록 작성을 제한했습니다.' : '관리자가 방명록 작성을 제한했습니다.')}</p>`;
 
     openModal(`
       <div class="modal-header">
-        <h3>${title}</h3>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;">
+          <h3 style="margin:0;">${escapeHtml(heading)}</h3>
+          ${roleBadgeHtml}
+        </div>
         <button class="modal-close" data-close-modal type="button">✕</button>
       </div>
-      <div class="guestbook-list">${entriesHtml || '<p style="color:var(--muted);font-size:13px;">첫 번째 방명록을 남겨보세요!</p>'}</div>
-      <form id="guestbookForm" class="chat-input-row">
-        <input id="guestbookInput" class="chat-input" type="text" maxlength="120" placeholder="따뜻한 인사말을 남겨보세요" required>
-        <button class="chat-send-btn" type="submit">등록</button>
-      </form>
-    `);
+      ${noticeHtml}
+      ${adminControlsHtml}
+      <div class="guestbook-list">${entriesHtml || '<p style="color:var(--muted);font-size:13px;text-align:center;padding:12px 0;">남겨진 메모가 없습니다. 첫 번째 방명록을 남겨보세요!</p>'}</div>
+      ${writeFormHtml}
+    `, { wide: true });
 
-    document.getElementById('guestbookForm').addEventListener('submit', (e) => {
-      e.preventDefault();
-      const input = document.getElementById('guestbookInput');
-      const msg = input.value.trim();
-      if (!msg) return;
-      state.socket.emit('guestbook:add', {
-        scope: data.scope,
-        ownerId: data.ownerId,
-        message: msg
+    state.musicModalOpen = false;
+    state.libraryModalOpen = false;
+    state.boardModalOpen = false;
+    state.guestbookModalOpen = true;
+    state.guestbookModalScopeKey = data.scopeKey || (data.scope === 'facility' ? `facility:${data.facilityId}` : `house:${data.ownerId}`);
+
+    const emitScope = data.scope === 'facility'
+      ? { scope: 'facility', facilityId: data.facilityId }
+      : { scope: 'house', ownerId: data.ownerId };
+
+    const gbForm = document.getElementById('guestbookForm');
+    if (gbForm) {
+      gbForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const titleEl = document.getElementById('gbTitleInput');
+        const contentEl = document.getElementById('gbContentInput');
+        const pinEl = document.getElementById('chkGbNewPin');
+        const content = contentEl.value.trim();
+        if (!content) return;
+        state.socket.emit('guestbook:add', {
+          ...emitScope,
+          title: titleEl ? titleEl.value.trim() : '',
+          content,
+          pinned: Boolean(pinEl && pinEl.checked)
+        });
+        if (titleEl) titleEl.value = '';
+        contentEl.value = '';
+        if (pinEl) pinEl.checked = false;
       });
-      input.value = '';
+    }
+
+    if (canManage) {
+      const allowChk = document.getElementById('chkGbAllowVisitor');
+      if (allowChk) {
+        allowChk.addEventListener('change', () => {
+          state.socket.emit('guestbook:manage', {
+            ...emitScope,
+            action: 'update_settings',
+            notice: settings.notice || '',
+            allowVisitorWrite: allowChk.checked
+          });
+        });
+      }
+      const saveNoticeBtn = document.getElementById('btnSaveGbNotice');
+      if (saveNoticeBtn) {
+        saveNoticeBtn.addEventListener('click', () => {
+          const val = document.getElementById('inputGbNotice').value;
+          state.socket.emit('guestbook:manage', {
+            ...emitScope,
+            action: 'update_settings',
+            notice: val
+          });
+        });
+      }
+      const clearBtn = document.getElementById('btnClearAllGb');
+      if (clearBtn) {
+        clearBtn.addEventListener('click', () => {
+          if (!window.confirm('이 방명록의 모든 메모를 비우시겠습니까?')) return;
+          state.socket.emit('guestbook:manage', { ...emitScope, action: 'clear_all' });
+        });
+      }
+      modalSheet.querySelectorAll('[data-gb-pin]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.socket.emit('guestbook:manage', { ...emitScope, action: 'toggle_pin', entryId: btn.dataset.gbPin });
+        });
+      });
+      modalSheet.querySelectorAll('[data-gb-delete]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (!window.confirm('이 방명록 메모를 삭제할까요?')) return;
+          state.socket.emit('guestbook:manage', { ...emitScope, action: 'delete', entryId: btn.dataset.gbDelete });
+        });
+      });
+      modalSheet.querySelectorAll('[data-gb-edit]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.guestbookEditingId = btn.dataset.gbEdit;
+          renderGuestbookModal(data);
+        });
+      });
+      const cancelEditBtn = document.getElementById('btnGbEditCancel');
+      if (cancelEditBtn) {
+        cancelEditBtn.addEventListener('click', () => {
+          state.guestbookEditingId = null;
+          renderGuestbookModal(data);
+        });
+      }
+      modalSheet.querySelectorAll('[data-gb-save-edit]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const tVal = document.getElementById('gbEditTitleInput').value.trim();
+          const cVal = document.getElementById('gbEditContentInput').value.trim();
+          if (!cVal) {
+            showToast('메모 내용을 입력해 주세요.');
+            return;
+          }
+          state.guestbookEditingId = null;
+          state.socket.emit('guestbook:manage', {
+            ...emitScope,
+            action: 'edit',
+            entryId: btn.dataset.gbSaveEdit,
+            title: tVal,
+            content: cVal
+          });
+        });
+      });
+    }
+  }
+
+  function renderTownBoardModal(data) {
+    if (!data || !state.user) return;
+    const communityStore = window.MasilCommunityStore;
+    const canManage = communityStore
+      ? communityStore.canManageScope('town', 'town', state.user.id)
+      : Boolean(data.canManage);
+    const settings = data.settings || { notice: '', allowMemberPost: true };
+    const posts = Array.isArray(data.posts) ? data.posts : [];
+
+    // 상세 보기 중 해당 글이 삭제되었으면 목록으로 복귀
+    if (state.boardView === 'detail' && state.boardActivePostId) {
+      const exists = posts.some((p) => p.id === state.boardActivePostId);
+      if (!exists) {
+        state.boardView = 'list';
+        state.boardActivePostId = null;
+      }
+    }
+
+    const roleBadge = canManage ? '<span class="admin-badge">👑 관리자</span>' : '';
+
+    if (state.boardView === 'write') {
+      const editTarget = (canManage && state.boardEditingPostId)
+        ? posts.find((p) => p.id === state.boardEditingPostId)
+        : null;
+      const isEdit = Boolean(editTarget);
+
+      openModal(`
+        <div class="modal-header">
+          <h3>📋 ${isEdit ? '게시글 수정 (관리자)' : '마을 게시판 글쓰기'}</h3>
+          <button class="modal-close" data-close-modal type="button">✕</button>
+        </div>
+        <form id="boardWriteForm" class="notepad-form">
+          <input id="boardTitleInput" class="notepad-input" type="text" maxlength="80" value="${escapeHtml(isEdit ? editTarget.title : '')}" placeholder="제목을 입력하세요" required>
+          <textarea id="boardContentInput" class="notepad-textarea" rows="6" maxlength="1500" placeholder="이웃들과 나누고 싶은 소식이나 메모를 작성하세요 (줄바꿈 지원)" required>${escapeHtml(isEdit ? editTarget.content : '')}</textarea>
+          <div class="notepad-actions-row">
+            ${canManage
+              ? `<label style="display:flex;align-items:center;gap:5px;font-size:12px;font-weight:700;"><input id="chkBoardPin" type="checkbox" ${isEdit && editTarget.pinned ? 'checked' : ''}> 📌 상단 공지로 고정</label>`
+              : '<span style="font-size:11px;color:var(--muted);">주민 누구나 글을 작성할 수 있습니다.</span>'
+            }
+            <div style="display:flex;gap:6px;">
+              <button class="btn btn-ghost btn-sm" id="btnBoardWriteCancel" type="button">← 취소</button>
+              <button class="btn btn-primary btn-sm" type="submit">${isEdit ? '수정 저장' : '게시글 등록'}</button>
+            </div>
+          </div>
+        </form>
+      `, { wide: true });
+
+      state.musicModalOpen = false;
+      state.libraryModalOpen = false;
+      state.guestbookModalOpen = false;
+      state.boardModalOpen = true;
+
+      document.getElementById('btnBoardWriteCancel').addEventListener('click', () => {
+        state.boardView = isEdit ? 'detail' : 'list';
+        state.boardEditingPostId = null;
+        renderTownBoardModal(data);
+      });
+      document.getElementById('boardWriteForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const title = document.getElementById('boardTitleInput').value.trim();
+        const content = document.getElementById('boardContentInput').value.trim();
+        const pinEl = document.getElementById('chkBoardPin');
+        if (!title || !content) return;
+        const pinned = Boolean(canManage && pinEl && pinEl.checked);
+        if (isEdit) {
+          state.boardView = 'detail';
+          state.boardActivePostId = editTarget.id;
+          state.boardEditingPostId = null;
+          state.socket.emit('board:manage', {
+            action: 'edit_post',
+            postId: editTarget.id,
+            title,
+            content,
+            pinned
+          });
+        } else {
+          state.boardView = 'list';
+          state.socket.emit('board:add_post', { title, content, pinned });
+        }
+      });
+      return;
+    }
+
+    if (state.boardView === 'detail' && state.boardActivePostId) {
+      const post = posts.find((p) => p.id === state.boardActivePostId);
+      const comments = (post && Array.isArray(post.comments)) ? post.comments : [];
+      const commentsHtml = comments.map((c) => `
+        <div class="board-comment-item">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:3px;color:var(--muted);font-size:11px;">
+            <span><strong>${escapeHtml(c.authorName)}</strong> (@${escapeHtml(c.authorId)})</span>
+            <span style="display:flex;align-items:center;gap:6px;">
+              <span>${escapeHtml(formatBoardTime(c.createdAt, false))}</span>
+              ${canManage ? `<button class="btn btn-ghost btn-sm" data-board-del-cmt="${escapeHtml(c.id)}" type="button" style="min-height:22px;padding:1px 6px;color:#c93b2b;">삭제</button>` : ''}
+            </span>
+          </div>
+          <div style="white-space:pre-wrap;word-break:break-word;line-height:1.45;">${escapeHtml(c.content)}</div>
+        </div>
+      `).join('');
+
+      const manageDetailHtml = canManage
+        ? `
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
+            <button class="btn btn-ghost btn-sm" id="btnBoardDetailPin" type="button">${post.pinned ? '공지 해제' : '📌 공지 고정'}</button>
+            <button class="btn btn-ghost btn-sm" id="btnBoardDetailEdit" type="button">✏️ 글 수정</button>
+            <button class="btn btn-ghost btn-sm" id="btnBoardDetailDelete" type="button" style="color:#c93b2b;">🗑️ 글 삭제</button>
+          </div>
+        `
+        : '';
+
+      openModal(`
+        <div class="modal-header">
+          <div style="display:flex;align-items:center;gap:6px;min-width:0;">
+            <button class="btn btn-ghost btn-sm" id="btnBoardBackList" type="button">← 목록</button>
+            <h3 style="margin:0;">📋 마을 게시판 ${roleBadge}</h3>
+          </div>
+          <button class="modal-close" data-close-modal type="button">✕</button>
+        </div>
+        ${manageDetailHtml}
+        <div class="board-detail-card">
+          <div style="font-size:15px;font-weight:800;margin-bottom:4px;">
+            ${post.pinned ? '<span class="pin-badge">📌 공지</span>' : ''}${escapeHtml(post.title)}
+          </div>
+          <div style="font-size:11px;color:var(--muted);">
+            작성자: <strong>${escapeHtml(post.authorName)}</strong> (@${escapeHtml(post.authorId)}) · ${escapeHtml(formatBoardTime(post.createdAt, true))}
+          </div>
+          <div class="board-detail-body">${escapeHtml(post.content)}</div>
+        </div>
+        <div style="font-size:12px;font-weight:800;margin-bottom:6px;">💬 댓글 (${comments.length})</div>
+        <div class="board-comments-list">${commentsHtml || '<p style="font-size:12px;color:var(--muted);margin:4px 0;">첫 번째 댓글을 남겨보세요.</p>'}</div>
+        <form id="boardCommentForm" class="chat-input-row">
+          <input id="boardCommentInput" class="chat-input" type="text" maxlength="300" placeholder="댓글을 입력하세요" required>
+          <button class="chat-send-btn" type="submit">등록</button>
+        </form>
+      `, { wide: true });
+
+      state.musicModalOpen = false;
+      state.libraryModalOpen = false;
+      state.guestbookModalOpen = false;
+      state.boardModalOpen = true;
+
+      document.getElementById('btnBoardBackList').addEventListener('click', () => {
+        state.boardView = 'list';
+        state.boardActivePostId = null;
+        renderTownBoardModal(data);
+      });
+      document.getElementById('boardCommentForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const input = document.getElementById('boardCommentInput');
+        const content = input.value.trim();
+        if (!content) return;
+        state.socket.emit('board:add_comment', { postId: post.id, content });
+        input.value = '';
+      });
+
+      if (canManage) {
+        document.getElementById('btnBoardDetailPin').addEventListener('click', () => {
+          state.socket.emit('board:manage', { action: 'toggle_pin', postId: post.id });
+        });
+        document.getElementById('btnBoardDetailEdit').addEventListener('click', () => {
+          state.boardView = 'write';
+          state.boardEditingPostId = post.id;
+          renderTownBoardModal(data);
+        });
+        document.getElementById('btnBoardDetailDelete').addEventListener('click', () => {
+          if (!window.confirm(`[${post.title}] 게시글을 삭제할까요?`)) return;
+          state.boardView = 'list';
+          state.boardActivePostId = null;
+          state.socket.emit('board:manage', { action: 'delete_post', postId: post.id });
+        });
+        modalSheet.querySelectorAll('[data-board-del-cmt]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            if (!window.confirm('이 댓글을 삭제할까요?')) return;
+            state.socket.emit('board:manage', {
+              action: 'delete_comment',
+              postId: post.id,
+              commentId: btn.dataset.boardDelCmt
+            });
+          });
+        });
+      }
+      return;
+    }
+
+    // 목록 보기 (list)
+    const q = String(state.boardQuery || '').trim().toLowerCase();
+    const filteredPosts = q
+      ? posts.filter((p) => (
+        String(p.title || '').toLowerCase().includes(q) ||
+        String(p.content || '').toLowerCase().includes(q) ||
+        String(p.authorName || '').toLowerCase().includes(q)
+      ))
+      : posts;
+
+    const noticeHtml = settings.notice
+      ? `<div class="notepad-notice">📢 ${escapeHtml(settings.notice)}</div>`
+      : '';
+
+    const adminControlsHtml = canManage
+      ? `
+        <details class="community-admin-box">
+          <summary>⚙️ 관리자(kss_admin) 게시판 관리</summary>
+          <div style="margin-top:8px;display:flex;flex-direction:column;gap:8px;">
+            <label style="display:flex;align-items:center;justify-content:space-between;font-size:12px;font-weight:700;">
+              <span>주민 새 게시글 작성 허용</span>
+              <input id="chkBoardAllowMember" class="switch-input" type="checkbox" ${settings.allowMemberPost !== false ? 'checked' : ''}>
+            </label>
+            <div style="display:flex;gap:6px;">
+              <input id="inputBoardNotice" class="notepad-input" type="text" maxlength="160" value="${escapeHtml(settings.notice || '')}" placeholder="게시판 상단 안내 문구">
+              <button class="btn btn-primary btn-sm" id="btnSaveBoardNotice" type="button">저장</button>
+            </div>
+            <button class="btn btn-ghost btn-sm" id="btnClearBoardPosts" type="button" style="color:#c93b2b;">🧹 전체 게시글 비우기</button>
+          </div>
+        </details>
+      `
+      : '';
+
+    const postRowsHtml = filteredPosts.map((p) => {
+      const preview = String(p.content || '').replace(/\s+/g, ' ').trim();
+      return `
+        <button class="board-post-row ${p.pinned ? 'pinned' : ''}" data-open-post="${escapeHtml(p.id)}" type="button">
+          <div class="board-post-title">${p.pinned ? '<span class="pin-badge">📌 공지</span>' : ''}${escapeHtml(p.title)}</div>
+          <div class="board-post-preview">${escapeHtml(preview)}</div>
+          <div class="board-post-meta">
+            <span>${escapeHtml(p.authorName)} · ${escapeHtml(formatBoardTime(p.createdAt, false))}</span>
+            <span>💬 댓글 ${p.commentCount || 0}</span>
+          </div>
+        </button>
+      `;
+    }).join('');
+
+    const canPost = canManage || settings.allowMemberPost !== false;
+
+    openModal(`
+      <div class="modal-header">
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <h3 style="margin:0;">📋 마실 마을 게시판</h3>
+          ${roleBadge}
+        </div>
+        <div style="display:flex;gap:6px;align-items:center;">
+          ${canPost ? '<button class="btn btn-primary btn-sm" id="btnOpenBoardWrite" type="button">✏️ 글쓰기</button>' : ''}
+          <button class="modal-close" data-close-modal type="button">✕</button>
+        </div>
+      </div>
+      ${noticeHtml}
+      ${adminControlsHtml}
+      <div style="margin-bottom:8px;">
+        <input id="boardSearchInput" class="chat-input" type="search" style="width:100%;" value="${escapeHtml(state.boardQuery || '')}" placeholder="제목·내용·작성자 검색">
+      </div>
+      <div class="board-post-list">${postRowsHtml || '<p style="text-align:center;color:var(--muted);font-size:13px;padding:16px 0;">등록된 게시글이 없습니다. 첫 글을 작성해 보세요!</p>'}</div>
+      <p style="margin:0;font-size:11px;color:var(--muted);text-align:center;">모두가 열람·작성할 수 있으며 공지 고정·수정·삭제는 관리자(kss_admin)가 관리합니다.</p>
+    `, { wide: true });
+
+    state.musicModalOpen = false;
+    state.libraryModalOpen = false;
+    state.guestbookModalOpen = false;
+    state.boardModalOpen = true;
+
+    const writeBtn = document.getElementById('btnOpenBoardWrite');
+    if (writeBtn) {
+      writeBtn.addEventListener('click', () => {
+        state.boardView = 'write';
+        state.boardEditingPostId = null;
+        renderTownBoardModal(data);
+      });
+    }
+
+    const searchInput = document.getElementById('boardSearchInput');
+    if (searchInput) {
+      searchInput.addEventListener('input', () => {
+        const pos = searchInput.selectionStart;
+        state.boardQuery = searchInput.value;
+        renderTownBoardModal(data);
+        const again = document.getElementById('boardSearchInput');
+        if (again) {
+          again.focus();
+          try { again.setSelectionRange(pos, pos); } catch (_) { /* ignore */ }
+        }
+      });
+    }
+
+    modalSheet.querySelectorAll('[data-open-post]').forEach((row) => {
+      row.addEventListener('click', () => {
+        state.boardView = 'detail';
+        state.boardActivePostId = row.dataset.openPost;
+        renderTownBoardModal(data);
+      });
     });
+
+    if (canManage) {
+      const allowChk = document.getElementById('chkBoardAllowMember');
+      if (allowChk) {
+        allowChk.addEventListener('change', () => {
+          state.socket.emit('board:manage', {
+            action: 'update_settings',
+            notice: settings.notice || '',
+            allowMemberPost: allowChk.checked
+          });
+        });
+      }
+      const saveNoticeBtn = document.getElementById('btnSaveBoardNotice');
+      if (saveNoticeBtn) {
+        saveNoticeBtn.addEventListener('click', () => {
+          state.socket.emit('board:manage', {
+            action: 'update_settings',
+            notice: document.getElementById('inputBoardNotice').value
+          });
+        });
+      }
+      const clearBtn = document.getElementById('btnClearBoardPosts');
+      if (clearBtn) {
+        clearBtn.addEventListener('click', () => {
+          if (!window.confirm('마을 게시판의 모든 게시글을 삭제할까요?')) return;
+          state.socket.emit('board:manage', { action: 'clear_posts' });
+        });
+      }
+    }
   }
 
   // ===== 근접 상호작용 판정 =====
@@ -2310,6 +2947,8 @@
               best = { type: 'music_jukebox', objectId: obj.id, label: '🎵 음악방 주크박스 열기' };
             } else if (obj.type === 'library_kiosk') {
               best = { type: 'library_kiosk', objectId: obj.id, label: '📚 도서관 열람대 열기' };
+            } else if (obj.type === 'guestbook') {
+              best = { type: 'guestbook', objectId: obj.id, label: `📝 ${obj.label} 열기` };
             } else {
               best = {
                 type: 'sit',
@@ -2416,6 +3055,8 @@
         state.pendingArcadeMachine = null;
         state.pendingMusicModal = false;
         state.pendingLibraryModal = false;
+        state.pendingBoardModal = false;
+        state.pendingGuestbookTarget = null;
         moving = true;
       } else if (state.moveTarget) {
         const dx = state.moveTarget.x - self.x;
@@ -2451,6 +3092,12 @@
           } else if (state.pendingLibraryModal && state.roomId === 'library') {
             state.pendingLibraryModal = false;
             openLibraryModal();
+          } else if (state.pendingBoardModal && state.roomId === 'town') {
+            state.pendingBoardModal = false;
+            openTownBoardModal();
+          } else if (state.pendingGuestbookTarget && (state.roomId.startsWith('house:') || PUBLIC_INTERIORS[state.roomId])) {
+            state.pendingGuestbookTarget = null;
+            openCurrentRoomGuestbook();
           }
         }
       }

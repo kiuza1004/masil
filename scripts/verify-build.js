@@ -18,6 +18,7 @@ const JS_FILES = [
   'public/js/musicStats.js',
   'public/js/musicPlayer.js',
   'public/js/libraryReader.js',
+  'public/js/communityStore.js',
   'public/js/mqttMini.js',
   'public/js/standaloneTransport.js',
   'public/js/app.js',

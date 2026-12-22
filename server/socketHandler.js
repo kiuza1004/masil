@@ -902,39 +902,97 @@ function attachSocketHandlers(io, store) {
       }
     });
 
-    // 방명록(마을 게시판 / 집 방명록) 조회 및 작성
-    socket.on('guestbook:get', (payload) => {
-      const scope = payload && payload.scope === 'house' ? 'house' : 'town';
-      if (scope === 'town') {
-        socket.emit('guestbook:list', { scope: 'town', entries: store.getTownGuestbook() });
-      } else {
-        const ownerId = store.sanitizeId(payload && payload.ownerId);
-        socket.emit('guestbook:list', {
-          scope: 'house',
-          ownerId,
-          entries: store.getHouseGuestbook(ownerId)
-        });
+    function broadcastGuestbook(scope, targetId, originSocketId) {
+      const roomName = scope === 'house' ? `house:${targetId}` : targetId;
+      for (const [uid, p] of players.entries()) {
+        if (p.roomId !== roomName) continue;
+        const sid = userSockets.get(uid);
+        if (!sid) continue;
+        const view = store.getGuestbookView(scope, targetId, uid);
+        if (view) io.to(sid).emit('guestbook:list', { ...view, openModal: sid === originSocketId, isPush: sid !== originSocketId });
       }
+    }
+
+    function broadcastTownBoard(originSocketId) {
+      for (const uid of players.keys()) {
+        const sid = userSockets.get(uid);
+        if (!sid) continue;
+        io.to(sid).emit('board:list', { ...store.getTownBoardView(uid), openModal: sid === originSocketId, isPush: sid !== originSocketId });
+      }
+    }
+
+    // 방명록(집·이용시설 메모장) 조회/작성/권한 관리
+    socket.on('guestbook:get', (payload) => {
+      if (!payload || typeof payload !== 'object') return;
+      if (payload.scope === 'town') {
+        socket.emit('board:list', { ...store.getTownBoardView(player.id), openModal: true });
+        return;
+      }
+      const scope = payload.scope === 'facility' ? 'facility' : 'house';
+      const targetId = scope === 'facility' ? payload.facilityId : store.sanitizeId(payload.ownerId);
+      const view = store.getGuestbookView(scope, targetId, player.id);
+      if (view) socket.emit('guestbook:list', { ...view, openModal: true });
     });
 
     socket.on('guestbook:add', (payload) => {
       if (!payload || typeof payload !== 'object') return;
-      const scope = payload.scope === 'house' ? 'house' : 'town';
-      if (scope === 'town') {
-        const entry = store.addTownGuestbook(player.id, payload.message);
-        if (entry) {
-          io.to('town').emit('guestbook:list', { scope: 'town', entries: store.getTownGuestbook() });
-        }
-      } else {
-        const ownerId = store.sanitizeId(payload.ownerId);
-        const entry = store.addHouseGuestbook(ownerId, player.id, payload.message);
-        if (entry) {
-          io.to(`house:${ownerId}`).emit('guestbook:list', {
-            scope: 'house',
-            ownerId,
-            entries: store.getHouseGuestbook(ownerId)
-          });
-        }
+      const scope = payload.scope === 'facility' ? 'facility' : 'house';
+      const targetId = scope === 'facility' ? payload.facilityId : store.sanitizeId(payload.ownerId);
+      const res = store.addGuestbookEntry(scope, targetId, player.id, payload);
+      if (res.error) {
+        socket.emit('notice', { message: res.error });
+        return;
+      }
+      broadcastGuestbook(res.norm.kind, res.norm.targetId, socket.id);
+    });
+
+    socket.on('guestbook:manage', (payload) => {
+      if (!payload || typeof payload !== 'object') return;
+      const scope = payload.scope === 'facility' ? 'facility' : 'house';
+      const targetId = scope === 'facility' ? payload.facilityId : store.sanitizeId(payload.ownerId);
+      const res = store.manageGuestbook(scope, targetId, player.id, payload.action, payload);
+      if (res.error) {
+        socket.emit('notice', { message: res.error });
+        return;
+      }
+      if (res.changed) {
+        broadcastGuestbook(res.norm.kind, res.norm.targetId, socket.id);
+      }
+    });
+
+    // 마을 공용 게시판 조회/글쓰기/댓글/관리자 관리
+    socket.on('board:get', () => {
+      socket.emit('board:list', { ...store.getTownBoardView(player.id), openModal: true });
+    });
+
+    socket.on('board:add_post', (payload) => {
+      const res = store.addTownBoardPost(player.id, payload);
+      if (res.error) {
+        socket.emit('notice', { message: res.error });
+        return;
+      }
+      broadcastTownBoard(socket.id);
+    });
+
+    socket.on('board:add_comment', (payload) => {
+      if (!payload || typeof payload !== 'object') return;
+      const res = store.addTownBoardComment(player.id, payload.postId, payload.content);
+      if (res.error) {
+        socket.emit('notice', { message: res.error });
+        return;
+      }
+      broadcastTownBoard(socket.id);
+    });
+
+    socket.on('board:manage', (payload) => {
+      if (!payload || typeof payload !== 'object') return;
+      const res = store.manageTownBoard(player.id, payload.action, payload);
+      if (res.error) {
+        socket.emit('notice', { message: res.error });
+        return;
+      }
+      if (res.changed) {
+        broadcastTownBoard(socket.id);
       }
     });
 

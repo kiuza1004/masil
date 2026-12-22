@@ -17,11 +17,13 @@ window.MasilStandalone = (function () {
   } = window.MasilWorld;
 
   const musicStats = window.MasilMusicStats;
+  const communityStore = window.MasilCommunityStore;
   const ADMIN_ID = (musicStats && musicStats.ADMIN_ID) || 'kss_admin';
 
   const DB_KEY = 'masil_standalone_db_v2';
   const SESSIONS_KEY = 'masil_standalone_sessions_v2';
   const LEDGER_PREFIX = 'masil_music_ledger_v1_';
+  const COMMUNITY_PREFIX = 'masil_community_v1_';
   const BROKER_URLS = [
     'wss://broker.emqx.io:8084/mqtt',
     'wss://broker.hivemq.com:8884/mqtt'
@@ -125,6 +127,32 @@ window.MasilStandalone = (function () {
   function saveMusicLedger(channelName, ledger) {
     try {
       localStorage.setItem(`${LEDGER_PREFIX}${channelName}`, JSON.stringify(ledger));
+    } catch (_) { /* ignore */ }
+  }
+
+  function loadCommunityLedger(channelName) {
+    try {
+      const raw = localStorage.getItem(`${COMMUNITY_PREFIX}${channelName}`);
+      if (raw && communityStore) {
+        const comm = communityStore.cloneCommunity(JSON.parse(raw));
+        const db = loadDb();
+        if (communityStore.migrateLegacyDbIntoCommunity(comm, db)) {
+          saveCommunityLedger(channelName, comm);
+        }
+        return comm;
+      }
+    } catch (_) { /* ignore */ }
+    const fresh = communityStore ? communityStore.createEmptyCommunity() : { guestbooks: {}, townBoard: { posts: {}, tombstones: {} } };
+    if (communityStore) {
+      communityStore.migrateLegacyDbIntoCommunity(fresh, loadDb());
+      saveCommunityLedger(channelName, fresh);
+    }
+    return fresh;
+  }
+
+  function saveCommunityLedger(channelName, community) {
+    try {
+      localStorage.setItem(`${COMMUNITY_PREFIX}${channelName}`, JSON.stringify(community));
     } catch (_) { /* ignore */ }
   }
 
@@ -304,6 +332,23 @@ window.MasilStandalone = (function () {
     let closed = false;
     const townMusic = { rev: 0, current: null, queue: [] };
     const musicLedger = loadMusicLedger(channelName);
+    const communityLedger = loadCommunityLedger(channelName);
+    let lastCommunitySyncSentAt = 0;
+
+    function emitTownBoardPush() {
+      if (!communityStore) return;
+      fire('board:list', { ...communityStore.getTownBoardView(communityLedger, selfState.id), isPush: true });
+    }
+
+    function emitGuestbookPush(scope, targetId) {
+      if (!communityStore) return;
+      const view = communityStore.getGuestbookView(communityLedger, scope, targetId, selfState.id);
+      if (view) fire('guestbook:list', { ...view, isPush: true });
+    }
+
+    function broadcastCommunityPatch(patch, meta) {
+      post('community_patch', { patch, ...(meta || {}) });
+    }
     const endedPlayIds = new Set();
     const endedPlayIdList = [];
     const cancelledQueueIds = new Set();
@@ -838,6 +883,10 @@ window.MasilStandalone = (function () {
               ? musicStats.cloneLedger(musicLedger)
               : null
           });
+          if (communityStore && Date.now() - lastCommunitySyncSentAt > 1200) {
+            lastCommunitySyncSentAt = Date.now();
+            post('community_sync', { community: communityStore.cloneCommunity(communityLedger) });
+          }
         } else if ((msg.type === 'hello_ack' || msg.type === 'heartbeat') && msg.data) {
           if (msg.data.townMusic) {
             reconcileTownMusic(msg.data.townMusic, {
@@ -1017,6 +1066,38 @@ window.MasilStandalone = (function () {
             } else {
               broadcastTownMusicSync(townMusic.current.requestedById === selfState.id);
             }
+          }
+        }
+      } else if (msg.type === 'community_sync_req') {
+        if (communityStore && Date.now() - lastCommunitySyncSentAt > 1000) {
+          lastCommunitySyncSentAt = Date.now();
+          post('community_sync', { community: communityStore.cloneCommunity(communityLedger) });
+        }
+      } else if (msg.type === 'community_sync') {
+        if (communityStore && msg.data && msg.data.community) {
+          if (communityStore.mergeCommunity(communityLedger, msg.data.community)) {
+            saveCommunityLedger(channelName, communityLedger);
+            emitTownBoardPush();
+            if (selfState.roomId && selfState.roomId.startsWith('house:')) {
+              emitGuestbookPush('house', selfState.roomId.slice(6));
+            } else if (communityStore.FACILITY_META[selfState.roomId]) {
+              emitGuestbookPush('facility', selfState.roomId);
+            }
+          }
+        }
+      } else if (msg.type === 'community_patch') {
+        if (!communityStore || !msg.data || !msg.data.patch) return;
+        const { op, scope, targetId, patch } = msg.data;
+        // 관리 권한이 필요한 작업(삭제·고정·수정·설정·초기화)은 발신자 권한 검증
+        if ((op === 'gb_manage' || op === 'board_manage') && !communityStore.canManageScope(scope || 'town', targetId || 'town', msg.fromId)) {
+          return;
+        }
+        if (communityStore.mergeCommunity(communityLedger, patch)) {
+          saveCommunityLedger(channelName, communityLedger);
+          if (op === 'gb_add' || op === 'gb_manage') {
+            emitGuestbookPush(scope, targetId);
+          } else {
+            emitTownBoardPush();
           }
         }
       } else if (msg.type === 'music_sync') {
@@ -1440,34 +1521,110 @@ window.MasilStandalone = (function () {
             rpsPending.delete(g.gameId);
           }
         } else if (ev === 'guestbook:get') {
-          const db = loadDb();
-          if (payload.scope === 'town') {
-            fire('guestbook:list', { scope: 'town', entries: db.townGuestbook.slice(-30).reverse() });
-          } else {
-            const ownerId = sanitizeId(payload.ownerId);
-            fire('guestbook:list', { scope: 'house', ownerId, entries: (db.houseGuestbooks[ownerId] || []).slice(-30).reverse() });
+          if (!communityStore) return;
+          if (payload && payload.scope === 'town') {
+            fire('board:list', { ...communityStore.getTownBoardView(communityLedger, selfState.id), openModal: true });
+            return;
           }
+          const scope = payload && payload.scope === 'facility' ? 'facility' : 'house';
+          const targetId = scope === 'facility' ? payload.facilityId : sanitizeId(payload && payload.ownerId);
+          const view = communityStore.getGuestbookView(communityLedger, scope, targetId, selfState.id);
+          if (view) fire('guestbook:list', { ...view, openModal: true });
         } else if (ev === 'guestbook:add') {
-          const db = loadDb();
-          const msg = String(payload.message || '').trim().slice(0, 120);
-          if (!msg) return;
-          const entry = {
-            id: `gb-${Date.now()}`,
-            authorId: selfState.id,
-            authorName: selfState.nickname,
-            message: msg,
-            createdAt: new Date().toISOString()
+          if (!communityStore) return;
+          const scope = payload && payload.scope === 'facility' ? 'facility' : 'house';
+          const targetId = scope === 'facility' ? payload.facilityId : sanitizeId(payload && payload.ownerId);
+          const res = communityStore.addGuestbookEntry(communityLedger, scope, targetId, selfState, payload);
+          if (res.error) {
+            fire('notice', { message: res.error });
+            return;
+          }
+          saveCommunityLedger(channelName, communityLedger);
+          const view = communityStore.getGuestbookView(communityLedger, res.norm.kind, res.norm.targetId, selfState.id);
+          if (view) fire('guestbook:list', { ...view, openModal: true });
+          const bucketPatch = {
+            guestbooks: {
+              [res.scopeKey]: {
+                entries: { [res.entry.id]: res.entry }
+              }
+            }
           };
-          if (payload.scope === 'town') {
-            db.townGuestbook.push(entry);
-            saveDb(db);
-            fire('guestbook:list', { scope: 'town', entries: db.townGuestbook.slice(-30).reverse() });
-          } else {
-            const ownerId = sanitizeId(payload.ownerId);
-            if (!Array.isArray(db.houseGuestbooks[ownerId])) db.houseGuestbooks[ownerId] = [];
-            db.houseGuestbooks[ownerId].push(entry);
-            saveDb(db);
-            fire('guestbook:list', { scope: 'house', ownerId, entries: db.houseGuestbooks[ownerId].slice(-30).reverse() });
+          broadcastCommunityPatch(bucketPatch, { op: 'gb_add', scope: res.norm.kind, targetId: res.norm.targetId });
+        } else if (ev === 'guestbook:manage') {
+          if (!communityStore) return;
+          const scope = payload && payload.scope === 'facility' ? 'facility' : 'house';
+          const targetId = scope === 'facility' ? payload.facilityId : sanitizeId(payload && payload.ownerId);
+          const res = communityStore.manageGuestbook(communityLedger, scope, targetId, selfState.id, payload && payload.action, payload);
+          if (res.error) {
+            fire('notice', { message: res.error });
+            return;
+          }
+          if (res.changed) {
+            saveCommunityLedger(channelName, communityLedger);
+            const view = communityStore.getGuestbookView(communityLedger, res.norm.kind, res.norm.targetId, selfState.id);
+            if (view) fire('guestbook:list', { ...view, openModal: true });
+            const bucket = communityLedger.guestbooks[res.norm.scopeKey];
+            const bucketPatch = {
+              guestbooks: {
+                [res.norm.scopeKey]: {
+                  entries: res.entry ? { [res.entry.id]: res.entry } : {},
+                  tombstones: res.tombstoneId
+                    ? { [res.tombstoneId]: res.deletedAt }
+                    : (res.clearedIds ? Object.fromEntries(res.clearedIds.map((id) => [id, res.deletedAt])) : {}),
+                  settings: res.settings || undefined
+                }
+              }
+            };
+            broadcastCommunityPatch(bucketPatch, { op: 'gb_manage', scope: res.norm.kind, targetId: res.norm.targetId });
+          }
+        } else if (ev === 'board:get') {
+          if (!communityStore) return;
+          fire('board:list', { ...communityStore.getTownBoardView(communityLedger, selfState.id), openModal: true });
+        } else if (ev === 'board:add_post') {
+          if (!communityStore) return;
+          const res = communityStore.addTownBoardPost(communityLedger, selfState, payload);
+          if (res.error) {
+            fire('notice', { message: res.error });
+            return;
+          }
+          saveCommunityLedger(channelName, communityLedger);
+          fire('board:list', { ...communityStore.getTownBoardView(communityLedger, selfState.id), openModal: true });
+          broadcastCommunityPatch(
+            { townBoard: { posts: { [res.post.id]: res.post } } },
+            { op: 'board_add_post', scope: 'town', targetId: 'town' }
+          );
+        } else if (ev === 'board:add_comment') {
+          if (!communityStore) return;
+          const res = communityStore.addTownBoardComment(communityLedger, selfState, payload && payload.postId, payload && payload.content);
+          if (res.error) {
+            fire('notice', { message: res.error });
+            return;
+          }
+          saveCommunityLedger(channelName, communityLedger);
+          fire('board:list', { ...communityStore.getTownBoardView(communityLedger, selfState.id), openModal: true });
+          broadcastCommunityPatch(
+            { townBoard: { posts: { [res.postId]: { id: res.postId, comments: { [res.comment.id]: res.comment } } } } },
+            { op: 'board_add_comment', scope: 'town', targetId: 'town' }
+          );
+        } else if (ev === 'board:manage') {
+          if (!communityStore) return;
+          const res = communityStore.manageTownBoard(communityLedger, selfState.id, payload && payload.action, payload);
+          if (res.error) {
+            fire('notice', { message: res.error });
+            return;
+          }
+          if (res.changed) {
+            saveCommunityLedger(channelName, communityLedger);
+            fire('board:list', { ...communityStore.getTownBoardView(communityLedger, selfState.id), openModal: true });
+            const tbPatch = { townBoard: { posts: {}, tombstones: {} } };
+            if (res.post) tbPatch.townBoard.posts[res.post.id] = res.post;
+            if (res.postId && res.commentId && res.deletedAt) tbPatch.townBoard.tombstones[res.commentId] = res.deletedAt;
+            else if (res.postId && res.deletedAt) tbPatch.townBoard.tombstones[res.postId] = res.deletedAt;
+            if (res.clearedIds && res.deletedAt) {
+              res.clearedIds.forEach((pid) => { tbPatch.townBoard.tombstones[pid] = res.deletedAt; });
+            }
+            if (res.settings) tbPatch.townBoard.settings = res.settings;
+            broadcastCommunityPatch(tbPatch, { op: 'board_manage', scope: 'town', targetId: 'town' });
           }
         } else if (ev === 'music:play_town' || ev === 'music:reserve_town') {
           const song = sanitizeSong(payload && payload.song);

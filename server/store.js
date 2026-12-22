@@ -5,6 +5,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { getLotByIndex, ROOF_PALETTE, WALLPAPER_PALETTE } = require('./world');
 const musicStats = require('../public/js/musicStats');
+const communityStore = require('../public/js/communityStore');
 
 const DATA_DIR = path.join(__dirname, '..', 'data');
 const DB_PATH = path.join(DATA_DIR, 'db.json');
@@ -20,17 +21,10 @@ const AVATAR_DEFAULTS = {
 function createEmptyDb() {
   return {
     users: {},
-    townGuestbook: [
-      {
-        id: 'welcome-1',
-        authorId: 'system',
-        authorName: '마실 이장',
-        message: '단독 주택가 "마실"에 오신 것을 환영합니다! 집 밖으로 나가 이웃과 인사해보세요.',
-        createdAt: new Date().toISOString()
-      }
-    ],
+    townGuestbook: [],
     houseGuestbooks: {},
-    musicLedger: musicStats.createEmptyLedger()
+    musicLedger: musicStats.createEmptyLedger(),
+    community: communityStore.createEmptyCommunity()
   };
 }
 
@@ -92,12 +86,19 @@ class Store {
       }
       const raw = fs.readFileSync(DB_PATH, 'utf8');
       const parsed = JSON.parse(raw);
-      return {
+      const loaded = {
         users: parsed.users || {},
         townGuestbook: Array.isArray(parsed.townGuestbook) ? parsed.townGuestbook : [],
         houseGuestbooks: parsed.houseGuestbooks || {},
-        musicLedger: musicStats.cloneLedger(parsed.musicLedger)
+        musicLedger: musicStats.cloneLedger(parsed.musicLedger),
+        community: parsed.community
+          ? communityStore.cloneCommunity(parsed.community)
+          : communityStore.createEmptyCommunity()
       };
+      if (!parsed.community) {
+        communityStore.migrateLegacyDbIntoCommunity(loaded.community, loaded);
+      }
+      return loaded;
     } catch (err) {
       console.error('[Store] DB load failed, creating backup and empty DB:', err.message);
       return createEmptyDb();
@@ -188,15 +189,13 @@ class Store {
     };
 
     this.db.users[cleanId] = user;
-    this.db.houseGuestbooks[cleanId] = [
-      {
-        id: `init-${Date.now()}`,
-        authorId: cleanId,
-        authorName: cleanNick,
-        message: '새 집으로 이사 왔어요! 반갑습니다.',
-        createdAt: new Date().toISOString()
-      }
-    ];
+    communityStore.addGuestbookEntry(
+      this.db.community,
+      'house',
+      cleanId,
+      { id: cleanId, nickname: cleanNick },
+      { title: '입주 인사', content: '새 집으로 이사 왔어요! 방명록에 편하게 인사 남겨주세요.' }
+    );
     this._save();
 
     const token = this.createSession(cleanId);
@@ -398,55 +397,70 @@ class Store {
     return this.toPublicUser(user);
   }
 
+  getGuestbookView(scope, targetId, viewerId) {
+    return communityStore.getGuestbookView(this.db.community, scope, targetId, viewerId);
+  }
+
+  addGuestbookEntry(scope, targetId, authorId, payload) {
+    const author = this.db.users[this.sanitizeId(authorId)];
+    if (!author) return { error: '유효하지 않은 사용자입니다.' };
+    if (scope === 'house' && !this.db.users[this.sanitizeId(targetId)]) {
+      return { error: '존재하지 않는 집입니다.' };
+    }
+    const res = communityStore.addGuestbookEntry(this.db.community, scope, targetId, author, payload);
+    if (!res.error) this._save();
+    return res;
+  }
+
+  manageGuestbook(scope, targetId, actorId, action, payload) {
+    const res = communityStore.manageGuestbook(this.db.community, scope, targetId, actorId, action, payload);
+    if (res.changed) this._save();
+    return res;
+  }
+
+  getTownBoardView(viewerId) {
+    return communityStore.getTownBoardView(this.db.community, viewerId);
+  }
+
+  addTownBoardPost(authorId, payload) {
+    const author = this.db.users[this.sanitizeId(authorId)];
+    if (!author) return { error: '유효하지 않은 사용자입니다.' };
+    const res = communityStore.addTownBoardPost(this.db.community, author, payload);
+    if (!res.error) this._save();
+    return res;
+  }
+
+  addTownBoardComment(authorId, postId, content) {
+    const author = this.db.users[this.sanitizeId(authorId)];
+    if (!author) return { error: '유효하지 않은 사용자입니다.' };
+    const res = communityStore.addTownBoardComment(this.db.community, author, postId, content);
+    if (!res.error) this._save();
+    return res;
+  }
+
+  manageTownBoard(actorId, action, payload) {
+    const res = communityStore.manageTownBoard(this.db.community, actorId, action, payload);
+    if (res.changed) this._save();
+    return res;
+  }
+
   getTownGuestbook() {
-    return this.db.townGuestbook.slice(-30).reverse();
+    return this.getTownBoardView('').posts;
   }
 
   addTownGuestbook(userId, message) {
-    const user = this.db.users[userId];
-    const text = String(message || '').trim().slice(0, 120);
-    if (!user || !text) return null;
-    const entry = {
-      id: `tb-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      authorId: user.id,
-      authorName: user.nickname,
-      message: text,
-      createdAt: new Date().toISOString()
-    };
-    this.db.townGuestbook.push(entry);
-    if (this.db.townGuestbook.length > 100) {
-      this.db.townGuestbook = this.db.townGuestbook.slice(-100);
-    }
-    this._save();
-    return entry;
+    const res = this.addTownBoardPost(userId, { title: String(message || '').slice(0, 48), content: message });
+    return res.post || null;
   }
 
   getHouseGuestbook(ownerId) {
-    const list = this.db.houseGuestbooks[ownerId] || [];
-    return list.slice(-30).reverse();
+    const view = this.getGuestbookView('house', ownerId, ownerId);
+    return view ? view.entries : [];
   }
 
   addHouseGuestbook(ownerId, authorId, message) {
-    const owner = this.db.users[ownerId];
-    const author = this.db.users[authorId];
-    const text = String(message || '').trim().slice(0, 120);
-    if (!owner || !author || !text) return null;
-    if (!Array.isArray(this.db.houseGuestbooks[ownerId])) {
-      this.db.houseGuestbooks[ownerId] = [];
-    }
-    const entry = {
-      id: `hb-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      authorId: author.id,
-      authorName: author.nickname,
-      message: text,
-      createdAt: new Date().toISOString()
-    };
-    this.db.houseGuestbooks[ownerId].push(entry);
-    if (this.db.houseGuestbooks[ownerId].length > 80) {
-      this.db.houseGuestbooks[ownerId] = this.db.houseGuestbooks[ownerId].slice(-80);
-    }
-    this._save();
-    return entry;
+    const res = this.addGuestbookEntry('house', ownerId, authorId, { content: message });
+    return res.entry || null;
   }
 }
 
