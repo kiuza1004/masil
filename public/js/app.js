@@ -326,6 +326,12 @@
     socket.on('transport:status', ({ status }) => {
       state.transportStatus = status;
       updateRoomHud();
+      if (status === 'connected' && state.musicModalOpen) {
+        socket.emit('music:request_sync');
+      }
+      if (state.musicModalOpen) {
+        renderMusicRoomModalContent(musicPlayer.getSnapshot());
+      }
     });
 
     socket.on('auth:error', (data) => {
@@ -1070,6 +1076,7 @@
   function openMusicRoomModal() {
     state.musicModalOpen = true;
     openModal('<div id="musicModalBody"></div>');
+    if (state.socket) state.socket.emit('music:request_sync');
     musicPlayer.fetchCatalog(true);
     renderMusicRoomModalContent(musicPlayer.getSnapshot());
   }
@@ -1150,9 +1157,12 @@
         `).join('')
         : '<p style="margin:4px 0 8px;color:var(--muted);font-size:12px;">대기 중인 예약곡이 없습니다.</p>';
 
+      const isSyncingTown = state.mode === 'standalone' && state.transportStatus === 'connecting' && !townCur;
       const songButtonsHtml = snap.catalog.map((s) => {
         let actionBtn = '';
-        if (!townCur) {
+        if (isSyncingTown) {
+          actionBtn = '<button class="btn btn-ghost btn-sm" disabled type="button">⏳ 동기화 중</button>';
+        } else if (!townCur) {
           actionBtn = `<button class="btn btn-primary btn-sm" data-town-play="${escapeHtml(s.id)}" type="button">📢 전체 틀기</button>`;
         } else if (isSelfDj) {
           actionBtn = '<span style="font-size:11px;color:var(--muted);font-weight:700;">내 곡 재생 중</span>';
@@ -1169,6 +1179,13 @@
         `;
       }).join('');
 
+      const townBannerTitle = townCur
+        ? `📢 재생 중: ${escapeHtml(townCur.song.title)}`
+        : (isSyncingTown ? '🟡 동네 음악 상태 확인 중...' : '📢 현재 동네 음악 대기 중');
+      const townBannerSub = townCur
+        ? `신청: ${escapeHtml(townCur.requestedByName)} · 한 번에 1곡씩 재생`
+        : (isSyncingTown ? '동네 네트워크 연결 완료 시 현재 재생 곡으로 자동 전환됩니다' : '원하는 곡을 동네 전체에 틀 수 있습니다');
+
       bodyHtml = `
         <div class="toggle-row" style="margin-bottom:10px;">
           <div>
@@ -1180,8 +1197,8 @@
 
         <div class="list-card" style="background:#fff1f6;border-color:#f3bfd3;margin-bottom:10px;">
           <div class="list-card-meta">
-            <span class="list-card-title">${townCur ? `📢 재생 중: ${escapeHtml(townCur.song.title)}` : '📢 현재 동네 음악 대기 중'}</span>
-            <span class="list-card-sub">${townCur ? `신청: ${escapeHtml(townCur.requestedByName)} · 한 번에 1곡씩 재생` : '원하는 곡을 동네 전체에 틀 수 있습니다'}</span>
+            <span class="list-card-title">${townBannerTitle}</span>
+            <span class="list-card-sub">${townBannerSub}</span>
           </div>
           ${isSelfDj ? '<button class="btn btn-ghost btn-sm" id="btnStopTownFromModal" type="button">종료</button>' : ''}
         </div>
@@ -1205,6 +1222,7 @@
     });
     document.getElementById('tabMusicTown').addEventListener('click', () => {
       state.musicModalTab = 'town';
+      if (state.socket) state.socket.emit('music:request_sync');
       renderMusicRoomModalContent(musicPlayer.getSnapshot());
     });
 

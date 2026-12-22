@@ -475,6 +475,10 @@ function attachSocketHandlers(io, store) {
       advanceTownMusic();
     });
 
+    socket.on('music:request_sync', () => {
+      socket.emit('music:state', serializeTownMusic());
+    });
+
     // 집으로 들어가기 (내 집 또는 이웃 집)
     socket.on('room:enter_house', (payload) => {
       const ownerId = store.sanitizeId(payload && payload.ownerId ? payload.ownerId : player.id);

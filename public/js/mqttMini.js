@@ -103,6 +103,8 @@ window.MasilMqttMini = (function () {
     let ws = null;
     let closed = false;
     let connected = false;
+    let hasConnectedCurrent = false;
+    let primaryFailCount = 0;
     let packetIdSeq = 1;
     let rxBuffer = new Uint8Array(0);
     let pingTimer = null;
@@ -145,6 +147,8 @@ window.MasilMqttMini = (function () {
           // CONNACK
           if (connectTimer) { clearTimeout(connectTimer); connectTimer = null; }
           connected = true;
+          hasConnectedCurrent = true;
+          if (brokerIdx === 0) primaryFailCount = 0;
           if (topics.length === 0) {
             onStatus('connected', urls[brokerIdx]);
           } else {
@@ -185,10 +189,27 @@ window.MasilMqttMini = (function () {
     function tryNextBroker(delayMs) {
       if (closed) return;
       clearTimers();
+      const wasConnected = hasConnectedCurrent;
+      hasConnectedCurrent = false;
       connected = false;
       onStatus('reconnecting', urls[brokerIdx]);
       reconnectTimer = setTimeout(() => {
-        brokerIdx = (brokerIdx + 1) % urls.length;
+        if (urls.length > 1) {
+          if (brokerIdx === 0) {
+            // 주 브로커에서 정상 연결 후 일시 끊김은 같은 주 브로커로 재연결해 사용자 간 브로커 분리를 방지
+            if (wasConnected) {
+              primaryFailCount = 0;
+            } else {
+              primaryFailCount += 1;
+              if (primaryFailCount >= 2) {
+                brokerIdx = 1;
+                primaryFailCount = 0;
+              }
+            }
+          } else {
+            brokerIdx = (brokerIdx + 1) % urls.length;
+          }
+        }
         openSocket();
       }, delayMs || 1500);
     }

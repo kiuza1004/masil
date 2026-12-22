@@ -909,6 +909,11 @@ window.MasilStandalone = (function () {
         if (msg.data && msg.data.townMusic) {
           reconcileTownMusic(msg.data.townMusic, { notifyIfReplaced: true });
         }
+      } else if (msg.type === 'music_sync_req') {
+        if (townMusic.current || townMusic.queue.length > 0) {
+          const isDj = Boolean(townMusic.current && townMusic.current.requestedById === selfState.id);
+          broadcastTownMusicSync(isDj);
+        }
       } else if (msg.type === 'music_reserve') {
         const entry = msg.data && msg.data.entry;
         if (!entry || !entry.song) return;
@@ -1415,6 +1420,12 @@ window.MasilStandalone = (function () {
           const nextStart = Date.now();
           if (advanceLocalMusic(endedId, nextId, nextStart)) {
             post('music_advance', { endedPlayId: endedId, nextPlayId: nextId, startedAt: nextStart });
+          }
+        } else if (ev === 'music:request_sync') {
+          if (!townMusic.current) {
+            post('music_sync_req', {});
+          } else {
+            emitMusicState();
           }
         }
       },
