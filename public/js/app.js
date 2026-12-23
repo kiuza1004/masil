@@ -9,6 +9,8 @@
     ARCADE_INTERIOR,
     MUSIC_ROOM_INTERIOR,
     LIBRARY_INTERIOR,
+    TAROT_HOUSE_INTERIOR,
+    TAROT_HOUSE_URL,
     MUSIC_REPO_CONFIG,
     PUBLIC_INTERIORS,
     WALLPAPER_MAP,
@@ -56,6 +58,7 @@
   const btnArcadeFighter = document.getElementById('btnArcadeFighter');
   const btnMusicRoomOpen = document.getElementById('btnMusicRoomOpen');
   const btnLibraryOpen = document.getElementById('btnLibraryOpen');
+  const btnTarotOpen = document.getElementById('btnTarotOpen');
   const btnTownBoardOpen = document.getElementById('btnTownBoardOpen');
   const btnRoomGuestbook = document.getElementById('btnRoomGuestbook');
   const btnHouseSettings = document.getElementById('btnHouseSettings');
@@ -101,6 +104,7 @@
     pendingArcadeMachine: null,
     pendingMusicModal: false,
     pendingLibraryModal: false,
+    pendingTarotModal: false,
     pendingBoardModal: false,
     pendingGuestbookTarget: null,
     guestbookModalOpen: false,
@@ -206,6 +210,7 @@
     state.guestbookModalOpen = false;
     state.boardModalOpen = false;
     modalSheet.classList.toggle('modal-wide', Boolean(options && options.wide));
+    modalSheet.classList.toggle('tarot-modal-sheet', Boolean(options && options.tarotTheme));
     modalSheet.innerHTML = html;
     modalBackdrop.classList.remove('hidden');
     const closeBtn = modalSheet.querySelector('[data-close-modal]');
@@ -224,7 +229,7 @@
     state.boardEditingPostId = null;
     libraryReader.stopReading();
     modalBackdrop.classList.add('hidden');
-    modalSheet.classList.remove('modal-wide');
+    modalSheet.classList.remove('modal-wide', 'tarot-modal-sheet');
     modalSheet.innerHTML = '';
   }
 
@@ -402,6 +407,7 @@
       state.pendingArcadeMachine = null;
       state.pendingMusicModal = false;
       state.pendingLibraryModal = false;
+      state.pendingTarotModal = false;
       state.selectedPlayerId = null;
       state.players.clear();
 
@@ -443,6 +449,8 @@
         where = '🎵 마실 음악방에 입장했습니다! 주크박스를 탭하거나 상단 [음악 선곡·재생]을 누르세요.';
       } else if (data.roomId === 'library') {
         where = '📚 마실 도서관에 입장했습니다! 열람대를 탭하거나 상단 [도서 열람·읽기]를 누르세요.';
+      } else if (data.roomId === 'tarot_house') {
+        where = '🔮 달빛 타로의 집에 입장했습니다! 신비의 타로 테이블을 탭하거나 상단 [타로점 보기]를 누르세요.';
       } else {
         where = `${(data.houseMeta && data.houseMeta.title) || '내 집'}에 입장했습니다. 아래 문으로 나가면 도시로 이동해요.`;
       }
@@ -679,6 +687,7 @@
     const isArcade = state.roomId === 'arcade';
     const isMusicRoom = state.roomId === 'music_room';
     const isLibrary = state.roomId === 'library';
+    const isTarotHouse = state.roomId === 'tarot_house';
     const isMyHouse = state.roomId === `house:${state.user.id}`;
 
     btnExitHouse.classList.toggle('hidden', isTown);
@@ -688,6 +697,7 @@
     if (btnArcadeFighter) btnArcadeFighter.classList.toggle('hidden', !isArcade);
     if (btnMusicRoomOpen) btnMusicRoomOpen.classList.toggle('hidden', !isMusicRoom);
     if (btnLibraryOpen) btnLibraryOpen.classList.toggle('hidden', !isLibrary);
+    if (btnTarotOpen) btnTarotOpen.classList.toggle('hidden', !isTarotHouse);
     if (btnTownBoardOpen) btnTownBoardOpen.classList.toggle('hidden', !isTown);
     if (btnRoomGuestbook) btnRoomGuestbook.classList.toggle('hidden', isTown);
     btnHouseSettings.classList.toggle('hidden', !isMyHouse);
@@ -701,7 +711,7 @@
 
     if (isTown) {
       locationTitle.textContent = '🌳 마실 단독 주택가 도시';
-      locationSub.textContent = `${netTag} · 도서관·오락실·음악방·교습소`;
+      locationSub.textContent = `${netTag} · 도서관·오락실·음악방·타로의 집·교습소`;
     } else if (isDrivingSchool) {
       locationTitle.textContent = '🚗 마실 운전교습소';
       locationSub.textContent = `${netTag} · Motion Driver 1 운전연습장`;
@@ -714,6 +724,9 @@
     } else if (isLibrary) {
       locationTitle.textContent = '📚 마실 도서관';
       locationSub.textContent = `${netTag} · 14개 분야 274편 · 텍스트 & 음성 읽기`;
+    } else if (isTarotHouse) {
+      locationTitle.textContent = '🔮 달빛 타로의 집';
+      locationSub.textContent = `${netTag} · 오늘의 운세 · 신비한 타로점`;
     } else {
       const meta = state.houseMeta || {};
       const lockBadge = meta.isOpen ? '🔓 열림' : '🔒 잠김';
@@ -745,7 +758,9 @@
             ? '오락실'
             : (msg.roomId === 'music_room'
               ? '음악방'
-              : (msg.roomId === 'library' ? '도서관' : '집'))));
+              : (msg.roomId === 'library'
+                ? '도서관'
+                : (msg.roomId === 'tarot_house' ? '타로집' : '집')))));
       el.textContent = `[전체·${roomTag}] ${msg.senderName}: ${msg.message}`;
     } else {
       el.textContent = `${msg.senderName}: ${msg.message}`;
@@ -829,6 +844,9 @@
   if (btnLibraryOpen) {
     btnLibraryOpen.addEventListener('click', openLibraryModal);
   }
+  if (btnTarotOpen) {
+    btnTarotOpen.addEventListener('click', openTarotModal);
+  }
   if (btnTownBoardOpen) {
     btnTownBoardOpen.addEventListener('click', openTownBoardModal);
   }
@@ -868,6 +886,8 @@
       openMusicRoomModal();
     } else if (act.type === 'library_kiosk') {
       openLibraryModal();
+    } else if (act.type === 'tarot_table') {
+      openTarotModal();
     } else if (act.type === 'board') {
       openTownBoardModal();
     } else if (act.type === 'guestbook') {
@@ -911,6 +931,7 @@
         state.pendingArcadeMachine = null;
         state.pendingMusicModal = false;
         state.pendingLibraryModal = false;
+        state.pendingTarotModal = false;
         state.pendingBoardModal = false;
         state.pendingGuestbookTarget = null;
         openPlayerInteractionModal(p);
@@ -929,6 +950,7 @@
         state.pendingArcadeMachine = null;
         state.pendingMusicModal = false;
         state.pendingLibraryModal = false;
+        state.pendingTarotModal = false;
         state.pendingBoardModal = false;
         state.pendingGuestbookTarget = null;
         state.moveTarget = { x: door.x, y: door.y - 12 };
@@ -945,6 +967,8 @@
           state.pendingDrivingPractice = true;
           state.pendingArcadeMachine = null;
           state.pendingMusicModal = false;
+          state.pendingLibraryModal = false;
+          state.pendingTarotModal = false;
           state.moveTarget = { x: obj.x, y: obj.y + 42 };
           showToast(`${obj.label}로 이동해 운전연습을 시작합니다.`, 1800);
           return;
@@ -961,6 +985,8 @@
           state.pendingDrivingPractice = false;
           state.pendingArcadeMachine = obj.id;
           state.pendingMusicModal = false;
+          state.pendingLibraryModal = false;
+          state.pendingTarotModal = false;
           state.moveTarget = { x: obj.x, y: obj.y + 48 };
           showToast(`🕹️ [${obj.label}] 게임기로 이동합니다.`, 1800);
           return;
@@ -978,6 +1004,7 @@
         state.pendingArcadeMachine = null;
         state.pendingMusicModal = true;
         state.pendingLibraryModal = false;
+        state.pendingTarotModal = false;
         state.moveTarget = { x: jb.x, y: jb.y + 48 };
         showToast('🎵 마실 주크박스로 이동합니다.', 1800);
         return;
@@ -994,8 +1021,26 @@
         state.pendingArcadeMachine = null;
         state.pendingMusicModal = false;
         state.pendingLibraryModal = true;
+        state.pendingTarotModal = false;
         state.moveTarget = { x: kiosk.x, y: kiosk.y + 48 };
         showToast('📚 도서 열람대로 이동합니다.', 1800);
+        return;
+      }
+    }
+
+    // 2-4b. 달빛 타로의 집 안에서 타로 테이블을 탭하면 이동 후 자동 타로점 열기
+    if (state.roomId === 'tarot_house') {
+      const table = TAROT_HOUSE_INTERIOR.objects.find((o) => o.type === 'tarot_table');
+      if (table && Math.hypot(worldPos.x - table.x, worldPos.y - table.y) <= 92) {
+        state.selectedPlayerId = null;
+        state.pendingExitHouse = false;
+        state.pendingDrivingPractice = false;
+        state.pendingArcadeMachine = null;
+        state.pendingMusicModal = false;
+        state.pendingLibraryModal = false;
+        state.pendingTarotModal = true;
+        state.moveTarget = { x: table.x, y: table.y + 48 };
+        showToast('🔮 신비의 타로 테이블로 이동합니다.', 1800);
         return;
       }
     }
@@ -1012,6 +1057,7 @@
         state.pendingArcadeMachine = null;
         state.pendingMusicModal = false;
         state.pendingLibraryModal = false;
+        state.pendingTarotModal = false;
         state.pendingBoardModal = false;
         if (self && Math.hypot(self.x - gb.x, self.y - gb.y) < gb.interactRadius) {
           openCurrentRoomGuestbook();
@@ -1083,6 +1129,7 @@
     state.pendingArcadeMachine = null;
     state.pendingMusicModal = false;
     state.pendingLibraryModal = false;
+    state.pendingTarotModal = false;
     state.pendingBoardModal = false;
     state.pendingGuestbookTarget = null;
     state.canvasDragging = true;
@@ -1141,7 +1188,7 @@
     });
   }
 
-  function openExternalAppModal(title, url, hintText) {
+  function openExternalAppModal(title, url, hintText, options) {
     openModal(`
       <div class="modal-header">
         <h3>${escapeHtml(title)}</h3>
@@ -1157,10 +1204,26 @@
         allow="camera; microphone; accelerometer; gyroscope; autoplay; fullscreen"
         allowfullscreen
       ></iframe>
-      <p style="margin:8px 0 0;font-size:11px;color:var(--muted);text-align:center;">
+      <p class="external-app-hint">
         ${escapeHtml(hintText)}
       </p>
-    `, { wide: true });
+    `, { wide: true, tarotTheme: Boolean(options && options.tarotTheme) });
+  }
+
+  function openTarotModal() {
+    if (state.roomId !== 'tarot_house') {
+      showToast('달빛 타로의 집 안에서만 타로점을 볼 수 있습니다.');
+      return;
+    }
+    if (state.socket) {
+      state.socket.emit('tarot:reading_start');
+    }
+    openExternalAppModal(
+      '🔮 달빛 타로의 집 · TarotMate',
+      TAROT_HOUSE_URL,
+      '오늘의 운세와 타로 카드를 뽑아보세요. 전체화면으로 보려면 오른쪽 위 [↗ 새 창 열기]를 누르세요.',
+      { tarotTheme: true }
+    );
   }
 
   function openDrivingPracticeModal() {
@@ -2128,17 +2191,17 @@
   }
 
   function openNeighborsModal() {
+    const ROOM_LABELS = {
+      town: '🌳 주택가 도시',
+      driving_school: '🚗 마실 운전교습소',
+      arcade: '🕹️ 마실 오락실',
+      music_room: '🎵 마실 음악방',
+      library: '📚 마실 도서관',
+      tarot_house: '🔮 달빛 타로의 집'
+    };
     const itemsHtml = state.onlineUsers.map((u) => {
       const isMe = u.id === state.user.id;
-      const loc = u.roomId === 'town'
-        ? '🌳 주택가 도시'
-        : (u.roomId === 'driving_school'
-          ? '🚗 마실 운전교습소'
-          : (u.roomId === 'arcade'
-            ? '🕹️ 마실 오락실'
-            : (u.roomId === 'music_room'
-              ? '🎵 마실 음악방'
-              : (u.roomId === 'library' ? '📚 마실 도서관' : `🏡 ${u.roomId.slice('house:'.length)}의 집`))));
+      const loc = ROOM_LABELS[u.roomId] || `🏡 ${u.roomId.slice('house:'.length)}의 집`;
       return `
         <div class="list-card">
           <div class="list-card-meta">
@@ -3004,6 +3067,8 @@
               best = { type: 'music_jukebox', objectId: obj.id, label: '🎵 음악방 주크박스 열기' };
             } else if (obj.type === 'library_kiosk') {
               best = { type: 'library_kiosk', objectId: obj.id, label: '📚 도서관 열람대 열기' };
+            } else if (obj.type === 'tarot_table') {
+              best = { type: 'tarot_table', objectId: obj.id, label: '🔮 신비한 타로점 보기' };
             } else if (obj.type === 'guestbook') {
               best = { type: 'guestbook', objectId: obj.id, label: `📝 ${obj.label} 열기` };
             } else {
@@ -3112,6 +3177,7 @@
         state.pendingArcadeMachine = null;
         state.pendingMusicModal = false;
         state.pendingLibraryModal = false;
+        state.pendingTarotModal = false;
         state.pendingBoardModal = false;
         state.pendingGuestbookTarget = null;
         moving = true;
@@ -3149,6 +3215,9 @@
           } else if (state.pendingLibraryModal && state.roomId === 'library') {
             state.pendingLibraryModal = false;
             openLibraryModal();
+          } else if (state.pendingTarotModal && state.roomId === 'tarot_house') {
+            state.pendingTarotModal = false;
+            openTarotModal();
           } else if (state.pendingBoardModal && state.roomId === 'town') {
             state.pendingBoardModal = false;
             openTownBoardModal();

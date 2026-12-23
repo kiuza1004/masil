@@ -18,12 +18,13 @@ const TOWN_CONFIG = {
     height: 400,
     fountain: { x: 900, y: 650, radius: 52 }
   },
-  // 마을 공용 건물 (도서관, 운전교습소, 오락실, 음악방)
+  // 마을 공용 건물 (도서관, 운전교습소, 오락실, 음악방, 달빛 타로의 집)
   buildings: [
     { id: 'library', type: 'library', label: '마실 도서관', x: 90, y: 470, width: 185, height: 155, doorX: 182, doorY: 652 },
     { id: 'driving_school', type: 'driving_school', label: '마실 운전교습소', x: 380, y: 470, width: 185, height: 155, doorX: 472, doorY: 652 },
     { id: 'arcade', type: 'arcade', label: '마실 오락실', x: 1215, y: 460, width: 175, height: 145, doorX: 1302, doorY: 632 },
-    { id: 'music_room', type: 'music_room', label: '마실 음악방', x: 1215, y: 710, width: 175, height: 145, doorX: 1302, doorY: 882 }
+    { id: 'music_room', type: 'music_room', label: '마실 음악방', x: 1215, y: 710, width: 175, height: 145, doorX: 1302, doorY: 882 },
+    { id: 'tarot_house', type: 'tarot_house', label: '달빛 타로의 집', x: 1500, y: 455, width: 180, height: 150, doorX: 1590, doorY: 632 }
   ],
   // 공용 상호작용 오브젝트
   objects: [
@@ -152,11 +153,29 @@ const LIBRARY_INTERIOR = {
   ]
 };
 
+const TAROT_HOUSE_URL = 'https://tarotmate-anti.vercel.app/';
+
+const TAROT_HOUSE_INTERIOR = {
+  width: 760,
+  height: 560,
+  walkBounds: { minX: 64, maxX: 696, minY: 108, maxY: 504 },
+  spawnX: 380,
+  spawnY: 410,
+  exitDoor: { x: 380, y: 512, radius: 68 },
+  objects: [
+    { id: 'tarot_table_main', type: 'tarot_table', label: '신비의 타로점 테이블', x: 380, y: 235, interactRadius: 96 },
+    { id: 'tarot_chair_l', type: 'chair', label: '달빛 상담석 (좌)', x: 205, y: 295, interactRadius: 60 },
+    { id: 'tarot_chair_r', type: 'chair', label: '별빛 상담석 (우)', x: 555, y: 295, interactRadius: 60 },
+    { id: 'guestbook_tarot_house', type: 'guestbook', label: '달빛 타로의 집 방명록', x: 645, y: 410, interactRadius: 72 }
+  ]
+};
+
 const PUBLIC_INTERIORS = {
   library: LIBRARY_INTERIOR,
   driving_school: DRIVING_SCHOOL_INTERIOR,
   arcade: ARCADE_INTERIOR,
-  music_room: MUSIC_ROOM_INTERIOR
+  music_room: MUSIC_ROOM_INTERIOR,
+  tarot_house: TAROT_HOUSE_INTERIOR
 };
 
 const ROOF_PALETTE = [
@@ -231,6 +250,8 @@ module.exports = {
   ARCADE_INTERIOR,
   MUSIC_ROOM_INTERIOR,
   LIBRARY_INTERIOR,
+  TAROT_HOUSE_INTERIOR,
+  TAROT_HOUSE_URL,
   MUSIC_REPO_CONFIG,
   PUBLIC_INTERIORS,
   ROOF_PALETTE,

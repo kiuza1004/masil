@@ -415,6 +415,12 @@ html, body {
   color: #fff;
 }
 
+.icon-pill-btn.tarot-cta {
+  background: linear-gradient(135deg, #3b1d5e, #6741d9);
+  border-color: #d4af37;
+  color: #fff9db;
+}
+
 .lib-cat-row {
   display: flex;
   gap: 6px;
@@ -863,6 +869,44 @@ html, body {
   color: #1f4f82;
   font-size: 12px;
   font-weight: 700;
+}
+
+.external-app-hint {
+  margin: 8px 0 0;
+  font-size: 11px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.modal-sheet.tarot-modal-sheet {
+  background: radial-gradient(circle at top, #2c174d 0%, #150e24 72%);
+  border: 1.5px solid #d4af37;
+  color: #f8f0ff;
+  box-shadow: 0 22px 60px rgba(28, 12, 56, 0.72), 0 0 28px rgba(151, 117, 250, 0.25);
+}
+
+.modal-sheet.tarot-modal-sheet .modal-header h3 {
+  color: #fff3bf;
+}
+
+.modal-sheet.tarot-modal-sheet .driving-modal-link {
+  background: rgba(255, 212, 59, 0.16);
+  border: 1px solid #d4af37;
+  color: #fff3bf;
+}
+
+.modal-sheet.tarot-modal-sheet .modal-close {
+  background: rgba(177, 151, 252, 0.2);
+  color: #fff3bf;
+}
+
+.modal-sheet.tarot-modal-sheet .driving-app-frame {
+  border-color: rgba(212, 175, 55, 0.75);
+  background: #120b20;
+}
+
+.modal-sheet.tarot-modal-sheet .external-app-hint {
+  color: #d0bfff;
 }
 
 /* 우측 상단 보조 버튼 (집 나가기 / 내 집 가기 / 집 설정) */

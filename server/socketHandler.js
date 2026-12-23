@@ -413,6 +413,22 @@ function attachSocketHandlers(io, store) {
       });
     });
 
+    // 달빛 타로의 집 타로점 보기 알림
+    socket.on('tarot:reading_start', () => {
+      if (player.roomId !== 'tarot_house') return;
+      io.to('tarot_house').emit('player:emoted', {
+        id: player.id,
+        emote: 'wow',
+        timestamp: Date.now()
+      });
+      io.to('tarot_house').emit('chat:message', {
+        id: `trt-${Date.now()}-${player.id}`,
+        kind: 'system',
+        message: `🔮 ${player.nickname}님이 달빛 타로 테이블에서 카드를 펼치기 시작했습니다!`,
+        timestamp: Date.now()
+      });
+    });
+
     // 동네 전체 음악 방송 재생 / 예약 (한 번에 1곡 재생, 타 아바타 1곡씩 예약)
     function handleTownMusicRequest(payload) {
       const song = sanitizeSong(payload && payload.song);

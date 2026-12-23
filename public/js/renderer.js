@@ -11,6 +11,7 @@ window.MasilRenderer = (function () {
     ARCADE_INTERIOR,
     MUSIC_ROOM_INTERIOR,
     LIBRARY_INTERIOR,
+    TAROT_HOUSE_INTERIOR,
     WALLPAPER_MAP,
     EMOTE_EMOJI
   } = window.MasilWorld;
@@ -518,6 +519,11 @@ window.MasilRenderer = (function () {
         const isNear = state.activeAction && state.activeAction.buildingId === b.id;
         const isPlayingTown = Boolean(state.townMusic && state.townMusic.current);
         drawMusicRoomExterior(b, isNear, animTick, isPlayingTown);
+        return;
+      }
+      if (b.type === 'tarot_house') {
+        const isNear = state.activeAction && state.activeAction.buildingId === b.id;
+        drawTarotHouseExterior(b, isNear, animTick);
         return;
       }
       // 마당/테라스 바닥
@@ -1462,6 +1468,367 @@ window.MasilRenderer = (function () {
       ctx.fillText('🚪 도시로 나가기', door.x, door.y);
     }
 
+    function drawFourPointStar(cx, cy, r, color) {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - r);
+      ctx.quadraticCurveTo(cx, cy, cx + r, cy);
+      ctx.quadraticCurveTo(cx, cy, cx, cy + r);
+      ctx.quadraticCurveTo(cx, cy, cx - r, cy);
+      ctx.quadraticCurveTo(cx, cy, cx, cy - r);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    function drawMysticCandle(cx, cy, animTick) {
+      const flicker = Math.sin(animTick * 0.19 + cx * 0.1) * 1.4;
+      ctx.fillStyle = 'rgba(255, 212, 59, 0.22)';
+      ctx.beginPath();
+      ctx.arc(cx, cy - 11, 14 + flicker, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 촛대 & 양초
+      ctx.fillStyle = '#d4af37';
+      roundRect(ctx, cx - 7, cy + 1, 14, 5, 2);
+      ctx.fill();
+      ctx.fillStyle = '#fff3d6';
+      roundRect(ctx, cx - 4, cy - 8, 8, 10, 2);
+      ctx.fill();
+
+      // 불꽃
+      ctx.fillStyle = '#ff922b';
+      ctx.beginPath();
+      ctx.ellipse(cx + flicker * 0.25, cy - 12, 3.2, 5.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fff9db';
+      ctx.beginPath();
+      ctx.ellipse(cx + flicker * 0.25, cy - 11, 1.5, 2.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    function drawTarotHouseExterior(b, highlight, animTick) {
+      // 신비한 밤빛 석조 테라스 마당
+      ctx.fillStyle = '#261c3d';
+      roundRect(ctx, b.x - 14, b.y - 10, b.width + 28, b.height + 64, 16);
+      ctx.fill();
+      ctx.strokeStyle = '#c9a23f';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      const twinkle = 0.55 + Math.sin(animTick * 0.1) * 0.35;
+      drawFourPointStar(b.x - 2, b.y + 4, 5, `rgba(255, 212, 59, ${twinkle.toFixed(2)})`);
+      drawFourPointStar(b.x + b.width + 2, b.y + 4, 5, `rgba(255, 212, 59, ${twinkle.toFixed(2)})`);
+
+      // 건물 그림자 & 심야 보라빛 외벽
+      ctx.fillStyle = 'rgba(18, 10, 32, 0.28)';
+      roundRect(ctx, b.x + 8, b.y + 10, b.width, b.height, 12);
+      ctx.fill();
+
+      ctx.fillStyle = '#1f1635';
+      roundRect(ctx, b.x, b.y + 28, b.width, b.height - 28, 10);
+      ctx.fill();
+      ctx.strokeStyle = '#d4af37';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // 벨벳 플럼 지붕 간판 & 금테 장식
+      ctx.fillStyle = '#43236b';
+      roundRect(ctx, b.x - 6, b.y, b.width + 12, 46, 10);
+      ctx.fill();
+      ctx.strokeStyle = '#e0b84c';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = '#ffd43b';
+      ctx.fillRect(b.x + 4, b.y + 40, b.width - 8, 3);
+
+      ctx.fillStyle = '#fff9db';
+      ctx.font = 'bold 13px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('🔮 달빛 타로의 집', b.x + b.width / 2, b.y + 22);
+
+      // 아치형 타로 쇼윈도 (수정구 + 부채꼴 카드 3장)
+      ctx.fillStyle = '#331e59';
+      roundRect(ctx, b.x + 16, b.y + 60, 74, 52, 10);
+      ctx.fill();
+      ctx.strokeStyle = '#b197fc';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      // 쇼윈도 내부 부채꼴 카드 3장 & 수정구 빛
+      [-0.25, 0, 0.25].forEach((ang, idx) => {
+        ctx.save();
+        ctx.translate(b.x + 44 + idx * 9, b.y + 92);
+        ctx.rotate(ang);
+        ctx.fillStyle = '#fff3bf';
+        ctx.strokeStyle = '#d4af37';
+        ctx.lineWidth = 1;
+        roundRect(ctx, -6, -11, 12, 19, 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      });
+      ctx.fillStyle = 'rgba(116, 192, 252, 0.45)';
+      ctx.beginPath();
+      ctx.arc(b.x + 53, b.y + 74, 9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#a5d8ff';
+      ctx.beginPath();
+      ctx.arc(b.x + 53, b.y + 74, 5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 아치형 자수정 출입문 & 금테 장식
+      ctx.fillStyle = '#5c2b82';
+      roundRect(ctx, b.x + 110, b.y + 66, 48, 82, 12);
+      ctx.fill();
+      ctx.strokeStyle = '#e0b84c';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.fillStyle = '#ffd43b';
+      ctx.beginPath();
+      ctx.arc(b.x + 148, b.y + 108, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+      drawFourPointStar(b.x + 134, b.y + 88, 6, '#ffd43b');
+
+      // 지붕 위 떠다니는 달빛 반짝임
+      const floatY = Math.sin(animTick * 0.12) * 4;
+      ctx.fillStyle = '#ffd43b';
+      ctx.font = 'bold 14px sans-serif';
+      ctx.fillText('✨ 🌙 ✨', b.x + b.width / 2, b.y - 16 + floatY);
+
+      // 입구 표지판
+      ctx.fillStyle = '#43236b';
+      roundRect(ctx, b.doorX - 54, b.doorY - 12, 108, 22, 11);
+      ctx.fill();
+      ctx.strokeStyle = '#ffd43b';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.fillStyle = '#fff9db';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.fillText('🔮 타로의 집 입구', b.doorX, b.doorY);
+
+      if (highlight) {
+        ctx.strokeStyle = '#ffd43b';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(b.doorX, b.doorY, 28, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+
+    function drawTarotHouseInterior(state, animTick) {
+      const w = TAROT_HOUSE_INTERIOR.width;
+      const h = TAROT_HOUSE_INTERIOR.height;
+
+      // 바깥 밤이슬 정원 & 입구 테라스 미리보기
+      ctx.fillStyle = '#b7cba6';
+      ctx.fillRect(-700, -700, w + 1400, h + 1400);
+      ctx.fillStyle = '#261c3d';
+      ctx.fillRect(-700, h + 28, w + 1400, 120);
+
+      // 실내 심야 원목 바닥
+      ctx.fillStyle = '#171128';
+      roundRect(ctx, 24, 24, w - 48, h - 48, 18);
+      ctx.fill();
+
+      // 중앙 별자리 마법진 벨벳 카펫
+      ctx.fillStyle = '#2c1645';
+      roundRect(ctx, 84, 140, w - 168, h - 208, 24);
+      ctx.fill();
+      ctx.strokeStyle = '#d4af37';
+      ctx.lineWidth = 2.5;
+      roundRect(ctx, 98, 154, w - 196, h - 236, 18);
+      ctx.stroke();
+
+      // 카펫 중앙 별자리 원형 마법진
+      ctx.save();
+      ctx.translate(380, 265);
+      ctx.strokeStyle = 'rgba(212, 175, 55, 0.42)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 128, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([7, 7]);
+      ctx.beginPath();
+      ctx.arc(0, 0, 102, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      for (let i = 0; i < 8; i += 1) {
+        const ang = (Math.PI / 4) * i;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(ang) * 70, Math.sin(ang) * 70);
+        ctx.lineTo(Math.cos(ang) * 126, Math.sin(ang) * 126);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // 북쪽 벽 + 커튼 드레이프 & 밤하늘 아치 창문
+      ctx.fillStyle = '#24143a';
+      roundRect(ctx, 24, 24, w - 48, 92, 14);
+      ctx.fill();
+
+      // 좌우 벨벳 커튼
+      for (const sideX of [32, w - 82]) {
+        ctx.fillStyle = '#4c1d6e';
+        roundRect(ctx, sideX, 28, 50, 96, 10);
+        ctx.fill();
+        ctx.strokeStyle = '#d4af37';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+
+      // 별빛 아치 창문 (좌/우)
+      for (const winX of [130, 560]) {
+        ctx.fillStyle = '#0e102b';
+        roundRect(ctx, winX, 34, 70, 62, 18);
+        ctx.fill();
+        ctx.strokeStyle = '#d4af37';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        // 초승달 & 별
+        ctx.fillStyle = '#ffd43b';
+        ctx.beginPath();
+        ctx.arc(winX + 28, 58, 9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#0e102b';
+        ctx.beginPath();
+        ctx.arc(winX + 32, 56, 8, 0, Math.PI * 2);
+        ctx.fill();
+        drawFourPointStar(winX + 49, 52, 4, '#fff3bf');
+        drawFourPointStar(winX + 46, 74, 3, '#b197fc');
+      }
+
+      // 실내 외곽 금테 테두리 & 상단 배너
+      ctx.strokeStyle = '#9775fa';
+      ctx.lineWidth = 4;
+      roundRect(ctx, 24, 24, w - 48, h - 48, 18);
+      ctx.stroke();
+
+      ctx.fillStyle = '#3b1d5e';
+      roundRect(ctx, 215, 38, 330, 48, 12);
+      ctx.fill();
+      ctx.strokeStyle = '#ffd43b';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = '#fff9db';
+      ctx.font = 'bold 14px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('🔮 달빛 타로의 집 · 신비한 타로점', 380, 62);
+
+      // 구석 신비의 촛대
+      drawMysticCandle(98, 146, animTick);
+      drawMysticCandle(662, 146, animTick + 14);
+      drawMysticCandle(98, 415, animTick + 27);
+
+      // 상담 좌석 2개
+      for (const chair of TAROT_HOUSE_INTERIOR.objects.filter((o) => o.type === 'chair')) {
+        ctx.fillStyle = '#6d3b96';
+        roundRect(ctx, chair.x - 36, chair.y - 18, 72, 36, 10);
+        ctx.fill();
+        ctx.strokeStyle = '#d4af37';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.fillStyle = '#4c1d6e';
+        roundRect(ctx, chair.x - 36, chair.y - 24, 72, 12, 6);
+        ctx.fill();
+      }
+
+      // 중앙 타로점 테이블 (380, 235)
+      const table = TAROT_HOUSE_INTERIOR.objects.find((o) => o.type === 'tarot_table');
+      if (table) {
+        const isNear = state.activeAction && state.activeAction.objectId === table.id;
+        const pulse = Math.sin(animTick * 0.12) * 3;
+        const orbGlow = 0.28 + Math.sin(animTick * 0.09) * 0.12;
+
+        // 오라 패드
+        ctx.fillStyle = isNear ? 'rgba(255, 212, 59, 0.28)' : 'rgba(151, 117, 250, 0.16)';
+        roundRect(ctx, table.x - 98, table.y - 74, 196, 144, 22);
+        ctx.fill();
+
+        // 보라색 벨벳 원탁
+        ctx.fillStyle = '#201036';
+        ctx.beginPath();
+        ctx.ellipse(table.x, table.y + 6, 70, 52, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#472178';
+        ctx.beginPath();
+        ctx.ellipse(table.x, table.y - 2, 66, 48, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#ffd43b';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+
+        // 테이블 위 작은 양초 2개
+        drawMysticCandle(table.x - 44, table.y - 6, animTick + 5);
+        drawMysticCandle(table.x + 44, table.y - 6, animTick + 19);
+
+        // 부채꼴 타로 카드 3장 (과거·현재·미래)
+        [-0.36, 0, 0.36].forEach((ang, idx) => {
+          ctx.save();
+          ctx.translate(table.x + (idx - 1) * 16, table.y + 22);
+          ctx.rotate(ang);
+          ctx.fillStyle = '#fff9db';
+          roundRect(ctx, -8, -12, 16, 23, 3);
+          ctx.fill();
+          ctx.strokeStyle = '#d4af37';
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+          drawFourPointStar(0, -1, 3.2, '#7048e8');
+          ctx.restore();
+        });
+
+        // 영롱하게 빛나는 수정구
+        ctx.fillStyle = `rgba(116, 192, 252, ${orbGlow.toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(table.x, table.y - 12, 22, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#5c7cfa';
+        ctx.beginPath();
+        ctx.arc(table.x, table.y - 12, 14, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#b197fc';
+        ctx.beginPath();
+        ctx.arc(table.x - 3, table.y - 15, 8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+        ctx.beginPath();
+        ctx.arc(table.x - 5, table.y - 17, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 상단 안내 배지
+        ctx.fillStyle = '#ffd43b';
+        roundRect(ctx, table.x - 84, table.y - 84 + pulse * 0.4, 168, 24, 12);
+        ctx.fill();
+        ctx.fillStyle = '#24123b';
+        ctx.font = 'bold 11px sans-serif';
+        ctx.fillText('🔮 타로점 보기 (탭)', table.x, table.y - 72 + pulse * 0.4);
+
+        if (isNear) {
+          ctx.strokeStyle = '#ffd43b';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(table.x, table.y, 82, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+
+      drawFacilityGuestbook(TAROT_HOUSE_INTERIOR, state, animTick);
+
+      // 출구 문
+      const door = TAROT_HOUSE_INTERIOR.exitDoor;
+      ctx.fillStyle = '#9c3648';
+      roundRect(ctx, door.x - 66, door.y - 20, 132, 40, 10);
+      ctx.fill();
+      ctx.strokeStyle = '#ffd43b';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 12px sans-serif';
+      ctx.fillText('🚪 도시로 나가기', door.x, door.y);
+    }
+
     function drawMinimap(state, vw) {
       if (state.roomId !== 'town') return;
       const mw = 108;
@@ -1490,12 +1857,13 @@ window.MasilRenderer = (function () {
       ctx.fillStyle = 'rgba(151, 191, 139, 0.55)';
       ctx.fillRect(mx + p.x * sx, my + p.y * sy, p.width * sx, p.height * sy);
 
-      // 공용 건물 (도서관 / 운전교습소 / 오락실 / 음악방 강조)
+      // 공용 건물 (도서관 / 운전교습소 / 오락실 / 음악방 / 달빛 타로의 집 강조)
       for (const b of TOWN_CONFIG.buildings) {
         if (b.type === 'driving_school') ctx.fillStyle = '#245c94';
         else if (b.type === 'arcade') ctx.fillStyle = '#6c5ce7';
         else if (b.type === 'music_room') ctx.fillStyle = '#e64980';
         else if (b.type === 'library') ctx.fillStyle = '#2b6e4f';
+        else if (b.type === 'tarot_house') ctx.fillStyle = '#7048e8';
         else ctx.fillStyle = '#8c5a3c';
         ctx.fillRect(mx + b.x * sx, my + b.y * sy, Math.max(5, b.width * sx), Math.max(5, b.height * sy));
       }
@@ -1584,6 +1952,8 @@ window.MasilRenderer = (function () {
         drawMusicRoomInterior(state, animTick);
       } else if (state.roomId === 'library') {
         drawLibraryInterior(state, animTick);
+      } else if (state.roomId === 'tarot_house') {
+        drawTarotHouseInterior(state, animTick);
       } else {
         drawHouseInterior(state, animTick);
       }
