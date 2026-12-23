@@ -1704,6 +1704,11 @@
     const isStatsTab = tab === 'stats';
     const isAdminTab = tab === 'admin' && isAdmin;
 
+    const prevSheetScroll = modalSheet ? modalSheet.scrollTop : 0;
+    const prevPaneEl = modalSheet ? modalSheet.querySelector('[data-music-scroll]') : null;
+    const prevPaneTab = prevPaneEl ? prevPaneEl.dataset.musicScroll : '';
+    const prevPaneScroll = (prevPaneEl && prevPaneTab === tab) ? prevPaneEl.scrollTop : 0;
+
     const townCur = snap.townState && snap.townState.current;
     const townQueue = (snap.townState && snap.townState.queue) || [];
     const isSelfDj = Boolean(townCur && townCur.requestedById === state.user.id);
@@ -1782,7 +1787,7 @@
           <button class="btn btn-sm ${isLive ? 'btn-primary' : 'btn-ghost'}" style="flex:1;" id="btnStatsLive" type="button">🔥 실시간 진행 현황</button>
         </div>
 
-        <div style="max-height:300px;overflow-y:auto;display:flex;flex-direction:column;gap:10px;">
+        <div data-music-scroll="stats" style="max-height:300px;overflow-y:auto;display:flex;flex-direction:column;gap:10px;">
           ${renderChartBlock(
             '📅',
             setToRender.daily.title,
@@ -1847,7 +1852,7 @@
           </div>
         </details>
 
-        <div class="list-stack" style="max-height:245px;overflow-y:auto;">${adminRowsHtml}</div>
+        <div class="list-stack" data-music-scroll="admin" style="max-height:245px;overflow-y:auto;">${adminRowsHtml}</div>
       `;
     } else if (isSoloTab) {
       const selectedCount = snap.soloSelectedIds.size;
@@ -1878,7 +1883,7 @@
             <input id="chkSoloLoop" type="checkbox" ${snap.soloLoop ? 'checked' : ''}> 반복 순차재생
           </label>
         </div>
-        <div class="list-stack" style="max-height:240px;overflow-y:auto;margin-bottom:10px;">${listHtml}</div>
+        <div class="list-stack" data-music-scroll="solo" style="max-height:240px;overflow-y:auto;margin-bottom:10px;">${listHtml}</div>
         <div style="display:flex;gap:6px;">
           <button class="btn btn-primary" style="flex:1;" id="btnPlaySoloSelected" type="button">
             🎧 선택 ${selectedCount}곡 순차듣기
@@ -1952,11 +1957,23 @@
         <div class="list-stack" style="margin-bottom:10px;">${queueHtml}</div>
 
         <div style="font-size:12px;font-weight:800;color:var(--muted);margin-bottom:4px;">🎶 수록곡 선택 (${snap.catalog.length}곡 · 하트는 1일 1곡)</div>
-        <div class="list-stack" style="max-height:190px;overflow-y:auto;">${songButtonsHtml}</div>
+        <div class="list-stack" data-music-scroll="town" style="max-height:190px;overflow-y:auto;">${songButtonsHtml}</div>
       `;
     }
 
     modalSheet.innerHTML = headerHtml + bodyHtml;
+    const nextPaneEl = modalSheet ? modalSheet.querySelector('[data-music-scroll]') : null;
+    if (prevPaneTab === tab) {
+      if (modalSheet) modalSheet.scrollTop = prevSheetScroll;
+      if (nextPaneEl) {
+        nextPaneEl.scrollTop = prevPaneScroll;
+        if (typeof requestAnimationFrame === 'function') {
+          requestAnimationFrame(() => {
+            if (nextPaneEl.isConnected) nextPaneEl.scrollTop = prevPaneScroll;
+          });
+        }
+      }
+    }
     const closeBtn = modalSheet.querySelector('[data-close-modal]');
     if (closeBtn) closeBtn.addEventListener('click', closeModal);
 
