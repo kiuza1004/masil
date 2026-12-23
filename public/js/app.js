@@ -121,6 +121,7 @@
     libraryQuery: '',
     libraryBookId: null,
     libraryFontSize: 15,
+    libraryVoicePanelOpen: false,
     townMusic: { rev: 0, current: null, queue: [] },
     canvasDragging: false,
     selectedPlayerId: null,
@@ -1283,61 +1284,75 @@
         `
         : '';
 
+      const activePresetObj = snap.ttsVoicePresetObj || {};
+      const voiceBtnLabel = `🎙️ ${activePresetObj.label || '목소리'}${state.libraryVoicePanelOpen ? ' ▲' : ' ▼'}`;
+      const statusSummaryHtml = isActiveBookTts
+        ? `<div class="lib-tts-status">${moodBadgeHtml}<span>${escapeHtml(progressText)} · 문단 터치로 위치 이동</span></div>`
+        : '';
+
       const ttsControlsHtml = snap.ttsSupported
         ? `
           <div class="lib-tts-bar">
             <div class="lib-tts-top">
-              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;min-width:0;">
+              <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;min-width:0;">
                 ${isThisBookReading
                   ? '<button class="btn btn-accent btn-sm" id="btnLibPause" type="button">⏸ 일시정지</button>'
-                  : `<button class="btn btn-primary btn-sm" id="btnLibSpeak" type="button">🔊 ${isThisBookPaused ? '이어서 읽기' : '글 읽어주기'}</button>`
+                  : `<button class="btn btn-primary btn-sm" id="btnLibSpeak" type="button">🔊 ${isThisBookPaused ? '이어서' : '읽어주기'}</button>`
                 }
                 ${(isThisBookReading || isThisBookPaused) ? '<button class="btn btn-ghost btn-sm" id="btnLibStop" type="button">⏹ 정지</button>' : ''}
-                ${moodBadgeHtml}
-                <span style="font-size:11px;color:var(--muted);font-weight:700;">${escapeHtml(progressText || '눈으로 읽기 모드 (음성은 글 읽어주기로 시작)')}</span>
+                <button class="lib-voice-toggle ${state.libraryVoicePanelOpen ? 'active' : ''}" id="btnLibVoiceToggle" type="button">${escapeHtml(voiceBtnLabel)}</button>
               </div>
-              <div style="display:flex;gap:4px;align-items:center;">
+              <div style="display:flex;gap:3px;align-items:center;">
                 ${[0.8, 1.0, 1.2, 1.5].map((r) => `
                   <button class="acc-btn ${snap.ttsRate === r ? 'active' : ''}" data-lib-rate="${r}" type="button">${r}x</button>
                 `).join('')}
               </div>
             </div>
-            <div class="lib-voice-row">
-              <div class="lib-voice-pills">${presetsHtml}</div>
-              <div class="lib-voice-extras">
-                ${sysVoiceHtml}
-                <button class="lib-exp-btn ${snap.ttsExpressive ? 'active' : ''}" id="btnLibExpressive" type="button">
-                  🎭 감정 살리기 ${snap.ttsExpressive ? 'ON' : 'OFF'}
-                </button>
+            ${statusSummaryHtml}
+            ${state.libraryVoicePanelOpen ? `
+              <div class="lib-voice-row">
+                <div class="lib-voice-pills">${presetsHtml}</div>
+                <div class="lib-voice-extras">
+                  ${sysVoiceHtml}
+                  <button class="lib-exp-btn ${snap.ttsExpressive ? 'active' : ''}" id="btnLibExpressive" type="button">
+                    🎭 감정 살리기 ${snap.ttsExpressive ? 'ON' : 'OFF'}
+                  </button>
+                </div>
               </div>
-            </div>
+            ` : ''}
           </div>
         `
-        : '<p style="margin:0 0 8px;font-size:12px;color:var(--muted);">이 브라우저 환경에서는 음성 읽어주기(TTS)를 지원하지 않아 글 읽기 모드로 제공됩니다.</p>';
+        : `
+          <div class="lib-tts-bar lib-tts-unsupported">
+            🔇 현재 앱 내 브라우저는 음성 읽어주기를 지원하지 않습니다. <strong>Chrome / Safari</strong> 브라우저로 열면 <strong>[🔊 읽어주기]</strong>가 표시됩니다.
+          </div>
+        `;
 
       modalSheet.innerHTML = `
-        <div class="modal-header">
-          <div style="display:flex;align-items:center;gap:8px;min-width:0;">
-            <button class="btn btn-ghost btn-sm" id="btnLibBack" type="button">← 책장</button>
-            <h3 style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(selectedBook.categoryIcon)} ${escapeHtml(selectedBook.title)}</h3>
+        <div class="lib-reader-shell">
+          <div class="modal-header" style="flex-shrink:0;margin-bottom:8px;">
+            <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+              <button class="btn btn-ghost btn-sm" id="btnLibBack" type="button">← 책장</button>
+              <h3 style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(selectedBook.categoryIcon)} ${escapeHtml(selectedBook.title)}</h3>
+            </div>
+            <div style="display:flex;gap:4px;align-items:center;flex-shrink:0;">
+              <button class="btn btn-ghost btn-sm" id="btnLibFontDown" type="button">가-</button>
+              <button class="btn btn-ghost btn-sm" id="btnLibFontUp" type="button">가+</button>
+              <button class="modal-close" data-close-modal type="button">✕</button>
+            </div>
           </div>
-          <div style="display:flex;gap:4px;align-items:center;flex-shrink:0;">
-            <button class="btn btn-ghost btn-sm" id="btnLibFontDown" type="button">가-</button>
-            <button class="btn btn-ghost btn-sm" id="btnLibFontUp" type="button">가+</button>
-            <button class="modal-close" data-close-modal type="button">✕</button>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;flex-shrink:0;">
+            <span class="admin-badge" style="background:#e4efe7;color:#1b4332;">${escapeHtml(selectedBook.categoryLabel)}</span>
+            <span style="font-size:11px;color:var(--muted);">${idxInCat + 1} / ${catBooks.length}편</span>
           </div>
-        </div>
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-          <span class="admin-badge" style="background:#e4efe7;color:#1b4332;">${escapeHtml(selectedBook.categoryLabel)}</span>
-          <span style="font-size:11px;color:var(--muted);">${idxInCat + 1} / ${catBooks.length}편</span>
-        </div>
-        ${ttsControlsHtml}
-        <div class="lib-reader-body" id="libReaderBody" style="font-size:${state.libraryFontSize}px;">
-          ${parasHtml}
-        </div>
-        <div style="display:flex;gap:8px;margin-top:10px;">
-          <button class="btn btn-ghost btn-sm" style="flex:1;" id="btnLibPrevBook" ${prevBook ? '' : 'disabled'} type="button">◀ 이전 작품</button>
-          <button class="btn btn-ghost btn-sm" style="flex:1;" id="btnLibNextBook" ${nextBook ? '' : 'disabled'} type="button">다음 작품 ▶</button>
+          ${ttsControlsHtml}
+          <div class="lib-reader-body" id="libReaderBody" style="font-size:${state.libraryFontSize}px;">
+            ${parasHtml}
+          </div>
+          <div style="display:flex;gap:8px;margin-top:8px;flex-shrink:0;">
+            <button class="btn btn-ghost btn-sm" style="flex:1;" id="btnLibPrevBook" ${prevBook ? '' : 'disabled'} type="button">◀ 이전 작품</button>
+            <button class="btn btn-ghost btn-sm" style="flex:1;" id="btnLibNextBook" ${nextBook ? '' : 'disabled'} type="button">다음 작품 ▶</button>
+          </div>
         </div>
       `;
 
@@ -1393,6 +1408,13 @@
       const expBtn = document.getElementById('btnLibExpressive');
       if (expBtn) {
         expBtn.addEventListener('click', () => libraryReader.setExpressiveMode(!snap.ttsExpressive));
+      }
+      const voiceToggleBtn = document.getElementById('btnLibVoiceToggle');
+      if (voiceToggleBtn) {
+        voiceToggleBtn.addEventListener('click', () => {
+          state.libraryVoicePanelOpen = !state.libraryVoicePanelOpen;
+          renderLibraryModalContent(libraryReader.getSnapshot());
+        });
       }
       const sysVoiceSel = document.getElementById('selLibSysVoice');
       if (sysVoiceSel) {

@@ -417,7 +417,7 @@ window.MasilLibrary = (function () {
       error: '',
       categories: [],
       books: [],
-      ttsSupported: typeof window !== 'undefined' && 'speechSynthesis' in window && typeof window.SpeechSynthesisUtterance === 'function',
+      ttsSupported: typeof window !== 'undefined' && Boolean(window.speechSynthesis) && typeof window.SpeechSynthesisUtterance !== 'undefined',
       ttsBookId: null,
       ttsStatus: 'idle', // 'idle' | 'playing' | 'paused'
       ttsRate: 1.0,

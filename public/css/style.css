@@ -441,15 +441,58 @@ html, body {
   color: #fff;
 }
 
+.lib-reader-shell {
+  display: flex;
+  flex-direction: column;
+  height: min(84dvh, 660px);
+  max-height: calc(92dvh - 28px);
+}
+
 .lib-tts-bar {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 8px 10px;
+  gap: 6px;
+  padding: 7px 9px;
   border-radius: 12px;
   background: #edf5ef;
   border: 1px solid #b7d7c2;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
+  flex-shrink: 0;
+}
+
+.lib-tts-unsupported {
+  background: #fff3cd;
+  border-color: #f59f00;
+  color: #5c3d00;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.lib-tts-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: #2b6e4f;
+  font-weight: 700;
+}
+
+.lib-voice-toggle {
+  padding: 4px 8px;
+  border-radius: 999px;
+  border: 1px solid #b7d7c2;
+  background: #fff;
+  color: #1f3529;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.lib-voice-toggle.active {
+  background: #2b6e4f;
+  border-color: #2b6e4f;
+  color: #fff;
 }
 
 .lib-tts-top {
@@ -538,8 +581,10 @@ html, body {
 }
 
 .lib-reader-body {
-  max-height: min(52dvh, 420px);
+  flex: 1;
+  min-height: 140px;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   padding: 12px 14px;
   border-radius: 14px;
   background: #fffdf7;
