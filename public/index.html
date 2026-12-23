@@ -16,10 +16,11 @@
   <section id="authScreen" class="auth-screen">
     <div class="auth-card">
       <div class="brand-header">
-        <span class="brand-badge">🏡 단독 주택가 가상공간 <span id="authVersionBadge" class="version-pill">v1.3.0</span></span>
+        <span class="brand-badge">🏡 단독 주택가 가상공간 <span id="authVersionBadge" class="version-pill">v1.4.0</span></span>
         <h1>마실 (Masil)</h1>
         <p>내 집에서 나와 이웃과 대화하고 교류해요</p>
         <p id="modeBadge" style="margin-top:6px;font-size:11px;color:#4f8a6e;font-weight:700;">연결 모드 확인 중...</p>
+        <button id="btnAuthManual" class="auth-manual-btn" type="button">📖 가상공간 사용설명서 보기</button>
       </div>
 
       <div class="auth-tabs">
@@ -80,12 +81,13 @@
       <div class="hud-pill location-box">
         <div class="location-title-row">
           <div id="locationTitle" class="location-title">내 집</div>
-          <span id="hudVersionBadge" class="version-pill">v1.3.0</span>
+          <span id="hudVersionBadge" class="version-pill">v1.4.0</span>
         </div>
         <div id="locationSub" class="location-sub">접속 중...</div>
       </div>
 
       <div class="hud-actions">
+        <button id="btnMainManual" class="icon-pill-btn manual-cta" type="button">📖 사용법</button>
         <button id="btnNeighbors" class="icon-pill-btn" type="button">👥 <span id="onlineCount">1</span></button>
         <button id="btnProfile" class="icon-pill-btn" type="button">🎨 아바타</button>
         <button id="btnLogout" class="icon-pill-btn" type="button">나가기</button>
@@ -105,8 +107,10 @@
         <button id="btnMusicRoomOpen" class="icon-pill-btn music-cta hidden" type="button">🎵 음악 선곡·재생</button>
         <button id="btnLibraryOpen" class="icon-pill-btn library-cta hidden" type="button">📚 도서 열람·읽기</button>
         <button id="btnTarotOpen" class="icon-pill-btn tarot-cta hidden" type="button">🔮 타로점 보기</button>
+        <button id="btnSleepRoomOpen" class="icon-pill-btn sleep-cta hidden" type="button">🌙 수면 음악 듣기</button>
         <button id="btnTownBoardOpen" class="icon-pill-btn board-cta hidden" type="button">📋 마을 게시판</button>
         <button id="btnRoomGuestbook" class="icon-pill-btn guestbook-cta hidden" type="button">📝 방명록</button>
+        <button id="btnRoomManual" class="icon-pill-btn manual-room-cta" type="button">📖 방 설명서</button>
         <button id="btnHouseSettings" class="icon-pill-btn hidden" type="button">⚙️ 집 설정</button>
       </div>
     </div>
@@ -151,6 +155,7 @@
 
   <script src="./js/versionInfo.js"></script>
   <script src="./js/worldData.js"></script>
+  <script src="./js/manualData.js"></script>
   <script src="./js/joystick.js"></script>
   <script src="./js/renderer.js"></script>
   <script src="./js/musicStats.js"></script>

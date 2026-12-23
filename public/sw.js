@@ -10,6 +10,7 @@ const CORE_ASSETS = [
   './css/style.css',
   './js/versionInfo.js',
   './js/worldData.js',
+  './js/manualData.js',
   './js/joystick.js',
   './js/renderer.js',
   './js/musicStats.js',

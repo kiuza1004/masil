@@ -87,6 +87,22 @@ html, body {
   font-size: 13px;
 }
 
+.auth-manual-btn {
+  margin-top: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  border: 1px solid #9ec5b0;
+  background: #edf7f1;
+  color: #23573e;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
 .auth-tabs {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -419,6 +435,24 @@ html, body {
   background: linear-gradient(135deg, #3b1d5e, #6741d9);
   border-color: #d4af37;
   color: #fff9db;
+}
+
+.icon-pill-btn.sleep-cta {
+  background: linear-gradient(135deg, #2b3a67, #4c6ef5);
+  border-color: #bac8ff;
+  color: #f8faff;
+}
+
+.icon-pill-btn.manual-cta {
+  background: #edf7f1;
+  border-color: #9ec5b0;
+  color: #23573e;
+}
+
+.icon-pill-btn.manual-room-cta {
+  background: #fff9db;
+  border-color: #e6c86e;
+  color: #5c4410;
 }
 
 .lib-cat-row {
@@ -909,6 +943,161 @@ html, body {
   color: #d0bfff;
 }
 
+.modal-sheet.sleep-modal-sheet {
+  background: radial-gradient(circle at top, #1e2a4a 0%, #0f172a 75%);
+  border: 1.5px solid #91a7ff;
+  color: #edf2ff;
+  box-shadow: 0 22px 60px rgba(15, 23, 42, 0.78), 0 0 28px rgba(116, 143, 252, 0.25);
+}
+
+.modal-sheet.sleep-modal-sheet .modal-header h3 {
+  color: #dbe4ff;
+}
+
+.modal-sheet.sleep-modal-sheet .driving-modal-link {
+  background: rgba(145, 167, 255, 0.16);
+  border: 1px solid #91a7ff;
+  color: #dbe4ff;
+}
+
+.modal-sheet.sleep-modal-sheet .modal-close {
+  background: rgba(145, 167, 255, 0.2);
+  color: #dbe4ff;
+}
+
+.modal-sheet.sleep-modal-sheet .driving-app-frame {
+  border-color: rgba(145, 167, 255, 0.65);
+  background: #0b1120;
+}
+
+.modal-sheet.sleep-modal-sheet .external-app-hint {
+  color: #bac8ff;
+}
+
+.manual-tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+
+.manual-tab-btn {
+  border: 1px solid var(--border);
+  background: #f5efe6;
+  color: var(--text);
+  border-radius: 10px;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.manual-tab-btn.active {
+  background: #2b6e4f;
+  border-color: #2b6e4f;
+  color: #fff;
+}
+
+.manual-room-pills {
+  display: flex;
+  gap: 5px;
+  overflow-x: auto;
+  padding-bottom: 6px;
+  margin-bottom: 8px;
+}
+
+.manual-room-pill {
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+  background: #faf6ee;
+  color: var(--text);
+  border-radius: 999px;
+  padding: 5px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.manual-room-pill.active {
+  background: #4f8a6e;
+  border-color: #4f8a6e;
+  color: #fff;
+}
+
+.manual-body {
+  max-height: min(60dvh, 470px);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-right: 2px;
+}
+
+.manual-hero {
+  background: #edf7f1;
+  border: 1px solid #b7dec9;
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+
+.manual-hero-title {
+  font-size: 15px;
+  font-weight: 800;
+  color: #1b4332;
+  margin-bottom: 4px;
+}
+
+.manual-hero-sub {
+  font-size: 12px;
+  color: #2b6e4f;
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+
+.manual-hero-desc {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text);
+  margin: 0;
+}
+
+.manual-section-card {
+  background: #fffdf8;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+
+.manual-section-card h4 {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 800;
+  color: #2b6e4f;
+}
+
+.manual-step-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text);
+}
+
+.manual-tip-box {
+  background: #fff9db;
+  border: 1px dashed #e6b84c;
+  border-radius: 12px;
+  padding: 9px 12px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: #5c4410;
+}
+
 /* 우측 상단 보조 버튼 (집 나가기 / 내 집 가기 / 집 설정) */
 .hud-quick-bar {
   position: fixed;
@@ -916,8 +1105,9 @@ html, body {
   left: 10px;
   right: 10px;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
+  gap: 6px;
   pointer-events: none;
   z-index: 10;
 }
@@ -925,7 +1115,12 @@ html, body {
 .hud-quick-group {
   display: flex;
   gap: 6px;
+  flex-wrap: wrap;
   pointer-events: auto;
+}
+
+.hud-quick-group:last-child {
+  justify-content: flex-end;
 }
 
 /* 토스트 알림 */
@@ -1167,7 +1362,7 @@ html, body {
   align-items: flex-end;
   justify-content: center;
   padding: 12px;
-  z-index: 40;
+  z-index: 80;
 }
 
 @media (min-width: 600px) {

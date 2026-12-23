@@ -12,6 +12,7 @@ window.MasilRenderer = (function () {
     MUSIC_ROOM_INTERIOR,
     LIBRARY_INTERIOR,
     TAROT_HOUSE_INTERIOR,
+    SLEEP_ROOM_INTERIOR,
     WALLPAPER_MAP,
     EMOTE_EMOJI
   } = window.MasilWorld;
@@ -526,6 +527,11 @@ window.MasilRenderer = (function () {
         drawTarotHouseExterior(b, isNear, animTick);
         return;
       }
+      if (b.type === 'sleep_room') {
+        const isNear = state.activeAction && state.activeAction.buildingId === b.id;
+        drawSleepRoomExterior(b, isNear, animTick);
+        return;
+      }
       // 마당/테라스 바닥
       ctx.fillStyle = '#ebe3d3';
       roundRect(ctx, b.x - 14, b.y - 10, b.width + 28, b.height + 52, 14);
@@ -753,6 +759,19 @@ window.MasilRenderer = (function () {
           ctx.font = 'bold 11px sans-serif';
           ctx.textAlign = 'center';
           ctx.fillText('마을게시판', obj.x, obj.y - 5);
+        } else if (obj.type === 'room_manual') {
+          ctx.fillStyle = '#4f8a6e';
+          roundRect(ctx, obj.x - 34, obj.y - 24, 68, 38, 8);
+          ctx.fill();
+          ctx.strokeStyle = '#fff';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          ctx.fillStyle = '#8d6e63';
+          ctx.fillRect(obj.x - 4, obj.y + 14, 8, 12);
+          ctx.fillStyle = '#fff';
+          ctx.font = 'bold 10px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('📖 사용법', obj.x, obj.y - 5);
         } else if (obj.type === 'bench') {
           ctx.fillStyle = '#a47148';
           roundRect(ctx, obj.x - 28, obj.y - 10, 56, 20, 5);
@@ -890,6 +909,8 @@ window.MasilRenderer = (function () {
       ctx.arc(638, 428, 13, 0, Math.PI * 2);
       ctx.fill();
 
+      drawRoomManualStand(HOUSE_INTERIOR, state, animTick);
+
       // 현관문 (밖으로 나가기 안내 강조)
       const door = HOUSE_INTERIOR.exitDoor;
       const bounce = Math.sin(animTick * 0.12) * 3;
@@ -953,6 +974,45 @@ window.MasilRenderer = (function () {
         ctx.lineWidth = 2.5;
         ctx.beginPath();
         ctx.arc(gb.x, gb.y, 48, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+
+    function drawRoomManualStand(interior, state, animTick) {
+      const m = (interior && interior.objects || []).find((o) => o.type === 'room_manual');
+      if (!m) return;
+      const isNear = state.activeAction && state.activeAction.objectId === m.id;
+      const pulse = Math.sin(animTick * 0.1 + 1.4) * 2.5;
+
+      // 우드 거치대 & 펼친 안내 책자
+      ctx.fillStyle = '#3b6d55';
+      roundRect(ctx, m.x - 38, m.y - 22, 76, 44, 8);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      roundRect(ctx, m.x - 26, m.y - 14, 24, 28, 3);
+      ctx.fill();
+      roundRect(ctx, m.x + 2, m.y - 14, 24, 28, 3);
+      ctx.fill();
+      ctx.strokeStyle = '#9ec5b0';
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(m.x - 26, m.y - 14, 24, 28);
+      ctx.strokeRect(m.x + 2, m.y - 14, 24, 28);
+
+      // 상단 설명서 라벨 배지
+      ctx.fillStyle = '#dff1e7';
+      roundRect(ctx, m.x - 46, m.y - 50 + pulse * 0.35, 92, 20, 10);
+      ctx.fill();
+      ctx.fillStyle = '#1b4332';
+      ctx.font = 'bold 10px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('📖 설명서 (탭)', m.x, m.y - 40 + pulse * 0.35);
+
+      if (isNear) {
+        ctx.strokeStyle = '#63e6be';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(m.x, m.y, 46, 0, Math.PI * 2);
         ctx.stroke();
       }
     }
@@ -1059,6 +1119,7 @@ window.MasilRenderer = (function () {
         }
       });
 
+      drawRoomManualStand(DRIVING_SCHOOL_INTERIOR, state, animTick);
       drawFacilityGuestbook(DRIVING_SCHOOL_INTERIOR, state, animTick);
 
       // 출구 문
@@ -1189,6 +1250,7 @@ window.MasilRenderer = (function () {
         }
       });
 
+      drawRoomManualStand(ARCADE_INTERIOR, state, animTick);
       drawFacilityGuestbook(ARCADE_INTERIOR, state, animTick);
 
       // 출구 문
@@ -1316,6 +1378,7 @@ window.MasilRenderer = (function () {
         }
       }
 
+      drawRoomManualStand(MUSIC_ROOM_INTERIOR, state, animTick);
       drawFacilityGuestbook(MUSIC_ROOM_INTERIOR, state, animTick);
 
       // 출구 문
@@ -1453,6 +1516,7 @@ window.MasilRenderer = (function () {
         }
       }
 
+      drawRoomManualStand(LIBRARY_INTERIOR, state, animTick);
       drawFacilityGuestbook(LIBRARY_INTERIOR, state, animTick);
 
       // 출구 문
@@ -1719,7 +1783,7 @@ window.MasilRenderer = (function () {
       // 구석 신비의 촛대
       drawMysticCandle(98, 146, animTick);
       drawMysticCandle(662, 146, animTick + 14);
-      drawMysticCandle(98, 415, animTick + 27);
+      drawMysticCandle(74, 300, animTick + 27);
 
       // 상담 좌석 2개
       for (const chair of TAROT_HOUSE_INTERIOR.objects.filter((o) => o.type === 'chair')) {
@@ -1814,6 +1878,7 @@ window.MasilRenderer = (function () {
         }
       }
 
+      drawRoomManualStand(TAROT_HOUSE_INTERIOR, state, animTick);
       drawFacilityGuestbook(TAROT_HOUSE_INTERIOR, state, animTick);
 
       // 출구 문
@@ -1822,6 +1887,243 @@ window.MasilRenderer = (function () {
       roundRect(ctx, door.x - 66, door.y - 20, 132, 40, 10);
       ctx.fill();
       ctx.strokeStyle = '#ffd43b';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 12px sans-serif';
+      ctx.fillText('🚪 도시로 나가기', door.x, door.y);
+    }
+
+    function drawSleepRoomExterior(b, highlight, animTick) {
+      // 포근한 밤하늘 수면 정원 (y=986 남쪽 인도에 딱 맞게 마감)
+      ctx.fillStyle = '#1e2742';
+      roundRect(ctx, b.x - 14, b.y - 10, b.width + 28, b.height + 44, 16);
+      ctx.fill();
+      ctx.strokeStyle = '#91a7ff';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // 그림자 & 네이비 라운지 외벽
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.25)';
+      roundRect(ctx, b.x + 8, b.y + 8, b.width, b.height, 12);
+      ctx.fill();
+
+      ctx.fillStyle = '#243054';
+      roundRect(ctx, b.x, b.y + 24, b.width, b.height - 24, 10);
+      ctx.fill();
+      ctx.strokeStyle = '#a5b4fc';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // 구름·별빛 지붕 간판
+      ctx.fillStyle = '#364fc7';
+      roundRect(ctx, b.x - 6, b.y, b.width + 12, 40, 10);
+      ctx.fill();
+      ctx.strokeStyle = '#dbe4ff';
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+
+      ctx.fillStyle = '#fff9db';
+      ctx.font = 'bold 13px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('🌙 마실 수면방', b.x + b.width / 2, b.y + 20);
+
+      // 따뜻한 수면등 커튼 창문
+      ctx.fillStyle = '#ffe8a3';
+      roundRect(ctx, b.x + 16, b.y + 52, 70, 44, 8);
+      ctx.fill();
+      ctx.strokeStyle = '#91a7ff';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.fillStyle = '#364fc7';
+      ctx.font = 'bold 10px sans-serif';
+      ctx.fillText('숙면 힐링', b.x + 51, b.y + 74);
+
+      // 아늑한 출입문
+      ctx.fillStyle = '#4c6ef5';
+      roundRect(ctx, b.x + 108, b.y + 56, 46, 72, 10);
+      ctx.fill();
+      ctx.fillStyle = '#fff3bf';
+      ctx.beginPath();
+      ctx.arc(b.x + 144, b.y + 94, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 떠오르는 수면 이모티콘
+      const bob = Math.sin(animTick * 0.08) * 4;
+      ctx.fillStyle = '#dbe4ff';
+      ctx.font = 'bold 13px sans-serif';
+      ctx.fillText('💤 🌙 ✨', b.x + b.width / 2, b.y - 14 + bob);
+
+      // 입구 표지판
+      ctx.fillStyle = '#364fc7';
+      roundRect(ctx, b.doorX - 50, b.doorY - 11, 100, 22, 11);
+      ctx.fill();
+      ctx.strokeStyle = '#dbe4ff';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.fillText('🌙 수면방 입구', b.doorX, b.doorY);
+
+      if (highlight) {
+        ctx.strokeStyle = '#dbe4ff';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(b.doorX, b.doorY, 26, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+
+    function drawSleepRoomInterior(state, animTick) {
+      const w = SLEEP_ROOM_INTERIOR.width;
+      const h = SLEEP_ROOM_INTERIOR.height;
+
+      // 바깥 고요한 밤 잔디 & 정원
+      ctx.fillStyle = '#b4c9a8';
+      ctx.fillRect(-700, -700, w + 1400, h + 1400);
+      ctx.fillStyle = '#1e2742';
+      ctx.fillRect(-700, h + 28, w + 1400, 120);
+
+      // 실내 포근한 딥 네이비 우드 바닥
+      ctx.fillStyle = '#141b30';
+      roundRect(ctx, 24, 24, w - 48, h - 48, 18);
+      ctx.fill();
+
+      // 은하수 수면 카펫
+      ctx.fillStyle = '#1f2b4d';
+      roundRect(ctx, 88, 144, w - 176, h - 212, 24);
+      ctx.fill();
+      ctx.strokeStyle = '#748ffc';
+      ctx.lineWidth = 2.5;
+      roundRect(ctx, 102, 158, w - 204, h - 240, 18);
+      ctx.stroke();
+
+      // 북쪽 벽 + 별빛 창문 + 수면방 배너
+      ctx.fillStyle = '#1b2440';
+      roundRect(ctx, 24, 24, w - 48, 90, 14);
+      ctx.fill();
+      ctx.strokeStyle = '#748ffc';
+      ctx.lineWidth = 4;
+      roundRect(ctx, 24, 24, w - 48, h - 48, 18);
+      ctx.stroke();
+
+      for (const winX of [130, 560]) {
+        ctx.fillStyle = '#0c1226';
+        roundRect(ctx, winX, 34, 70, 60, 14);
+        ctx.fill();
+        ctx.strokeStyle = '#91a7ff';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.fillStyle = '#ffe8a3';
+        ctx.beginPath();
+        ctx.arc(winX + 26, 56, 8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#0c1226';
+        ctx.beginPath();
+        ctx.arc(winX + 30, 54, 7, 0, Math.PI * 2);
+        ctx.fill();
+        drawFourPointStar(winX + 49, 54, 3.5, '#dbe4ff');
+        drawFourPointStar(winX + 44, 74, 2.5, '#a5b4fc');
+      }
+
+      ctx.fillStyle = '#364fc7';
+      roundRect(ctx, 200, 38, 360, 48, 12);
+      ctx.fill();
+      ctx.strokeStyle = '#dbe4ff';
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+      ctx.fillStyle = '#fff9db';
+      ctx.font = 'bold 14px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('🌙 마실 수면방 · 숙면 음악 라운지', 380, 62);
+
+      // 포근한 빈백 2개
+      for (const chair of SLEEP_ROOM_INTERIOR.objects.filter((o) => o.type === 'chair')) {
+        ctx.fillStyle = '#5c7cfa';
+        ctx.beginPath();
+        ctx.ellipse(chair.x, chair.y, 34, 22, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#dbe4ff';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.fillStyle = '#3b5bdb';
+        ctx.beginPath();
+        ctx.ellipse(chair.x, chair.y - 7, 24, 10, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 중앙 수면 음악 침대 (380, 235)
+      const pod = SLEEP_ROOM_INTERIOR.objects.find((o) => o.type === 'sleep_pod');
+      if (pod) {
+        const isNear = state.activeAction && state.activeAction.objectId === pod.id;
+        const pulse = Math.sin(animTick * 0.09) * 3;
+        const lampGlow = 0.28 + Math.sin(animTick * 0.07) * 0.08;
+
+        // 포근한 오라
+        ctx.fillStyle = isNear ? 'rgba(219, 228, 255, 0.28)' : 'rgba(116, 143, 252, 0.14)';
+        roundRect(ctx, pod.x - 102, pod.y - 72, 204, 144, 22);
+        ctx.fill();
+
+        // 우드 침대 프레임
+        ctx.fillStyle = '#6c4f3d';
+        roundRect(ctx, pod.x - 74, pod.y - 52, 148, 106, 14);
+        ctx.fill();
+
+        // 포근한 이불 & 푹신한 베개
+        ctx.fillStyle = '#edf2ff';
+        roundRect(ctx, pod.x - 62, pod.y - 42, 124, 86, 10);
+        ctx.fill();
+        ctx.fillStyle = '#4c6ef5';
+        roundRect(ctx, pod.x - 62, pod.y - 6, 124, 52, 10);
+        ctx.fill();
+        // 폭신한 구름 베개
+        ctx.fillStyle = '#ffffff';
+        roundRect(ctx, pod.x - 42, pod.y - 36, 84, 22, 8);
+        ctx.fill();
+        ctx.strokeStyle = '#bac8ff';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        // 은은한 무드등 (좌/우)
+        for (const lx of [pod.x - 62, pod.x + 62]) {
+          ctx.fillStyle = `rgba(255, 232, 163, ${lampGlow.toFixed(2)})`;
+          ctx.beginPath();
+          ctx.arc(lx, pod.y - 38, 16, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#ffe066';
+          ctx.beginPath();
+          ctx.arc(lx, pod.y - 38, 7, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // 상단 수면 음악 배지
+        ctx.fillStyle = '#dbe4ff';
+        roundRect(ctx, pod.x - 88, pod.y - 84 + pulse * 0.4, 176, 24, 12);
+        ctx.fill();
+        ctx.fillStyle = '#1b2440';
+        ctx.font = 'bold 11px sans-serif';
+        ctx.fillText('🌙 수면 음악 듣기 (탭)', pod.x, pod.y - 72 + pulse * 0.4);
+
+        if (isNear) {
+          ctx.strokeStyle = '#dbe4ff';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(pod.x, pod.y, 84, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+
+      drawRoomManualStand(SLEEP_ROOM_INTERIOR, state, animTick);
+      drawFacilityGuestbook(SLEEP_ROOM_INTERIOR, state, animTick);
+
+      // 출구 문
+      const door = SLEEP_ROOM_INTERIOR.exitDoor;
+      ctx.fillStyle = '#364fc7';
+      roundRect(ctx, door.x - 66, door.y - 20, 132, 40, 10);
+      ctx.fill();
+      ctx.strokeStyle = '#dbe4ff';
       ctx.lineWidth = 2;
       ctx.stroke();
       ctx.fillStyle = '#fff';
@@ -1864,6 +2166,7 @@ window.MasilRenderer = (function () {
         else if (b.type === 'music_room') ctx.fillStyle = '#e64980';
         else if (b.type === 'library') ctx.fillStyle = '#2b6e4f';
         else if (b.type === 'tarot_house') ctx.fillStyle = '#7048e8';
+        else if (b.type === 'sleep_room') ctx.fillStyle = '#4c6ef5';
         else ctx.fillStyle = '#8c5a3c';
         ctx.fillRect(mx + b.x * sx, my + b.y * sy, Math.max(5, b.width * sx), Math.max(5, b.height * sy));
       }
@@ -1954,6 +2257,8 @@ window.MasilRenderer = (function () {
         drawLibraryInterior(state, animTick);
       } else if (state.roomId === 'tarot_house') {
         drawTarotHouseInterior(state, animTick);
+      } else if (state.roomId === 'sleep_room') {
+        drawSleepRoomInterior(state, animTick);
       } else {
         drawHouseInterior(state, animTick);
       }

@@ -18,10 +18,11 @@ const TOWN_CONFIG = {
     height: 400,
     fountain: { x: 900, y: 650, radius: 52 }
   },
-  // 마을 공용 건물 (도서관, 운전교습소, 오락실, 음악방, 달빛 타로의 집)
+  // 마을 공용 건물 (도서관, 운전교습소, 수면방, 오락실, 음악방, 달빛 타로의 집)
   buildings: [
     { id: 'library', type: 'library', label: '마실 도서관', x: 90, y: 470, width: 185, height: 155, doorX: 182, doorY: 652 },
     { id: 'driving_school', type: 'driving_school', label: '마실 운전교습소', x: 380, y: 470, width: 185, height: 155, doorX: 472, doorY: 652 },
+    { id: 'sleep_room', type: 'sleep_room', label: '마실 수면방', x: 382, y: 822, width: 175, height: 130, doorX: 470, doorY: 970 },
     { id: 'arcade', type: 'arcade', label: '마실 오락실', x: 1215, y: 460, width: 175, height: 145, doorX: 1302, doorY: 632 },
     { id: 'music_room', type: 'music_room', label: '마실 음악방', x: 1215, y: 710, width: 175, height: 145, doorX: 1302, doorY: 882 },
     { id: 'tarot_house', type: 'tarot_house', label: '달빛 타로의 집', x: 1500, y: 455, width: 180, height: 150, doorX: 1590, doorY: 632 }
@@ -29,6 +30,7 @@ const TOWN_CONFIG = {
   // 공용 상호작용 오브젝트
   objects: [
     { id: 'board_town', type: 'board', label: '마을 게시판', x: 900, y: 510, interactRadius: 76 },
+    { id: 'manual_town', type: 'room_manual', label: '가상공간 사용설명서', x: 745, y: 510, interactRadius: 74 },
     { id: 'bench_1', type: 'bench', label: '공원 서쪽 벤치', x: 745, y: 650, interactRadius: 60 },
     { id: 'bench_2', type: 'bench', label: '공원 동쪽 벤치', x: 1055, y: 650, interactRadius: 60 },
     { id: 'bench_3', type: 'bench', label: '공원 남쪽 벤치', x: 900, y: 795, interactRadius: 60 },
@@ -62,6 +64,7 @@ const HOUSE_INTERIOR = {
   objects: [
     { id: 'sofa_main', type: 'sofa', label: '거실 소파', x: 360, y: 205, interactRadius: 68 },
     { id: 'chair_desk', type: 'chair', label: '창가 의자', x: 165, y: 185, interactRadius: 56 },
+    { id: 'manual_house', type: 'room_manual', label: '집 사용설명서', x: 135, y: 355, interactRadius: 68 },
     { id: 'guestbook_home', type: 'guestbook', label: '집 방명록', x: 565, y: 185, interactRadius: 64 }
   ]
 };
@@ -79,6 +82,7 @@ const DRIVING_SCHOOL_INTERIOR = {
     { id: 'sim_1', type: 'simulator', label: '운전연습 시뮬레이터 1번', x: 220, y: 245, interactRadius: 86 },
     { id: 'sim_2', type: 'simulator', label: '운전연습 시뮬레이터 2번', x: 540, y: 245, interactRadius: 86 },
     { id: 'driving_chair', type: 'chair', label: '교습소 대기 의자', x: 380, y: 205, interactRadius: 58 },
+    { id: 'manual_driving_school', type: 'room_manual', label: '운전교습소 사용설명서', x: 115, y: 410, interactRadius: 72 },
     { id: 'guestbook_driving_school', type: 'guestbook', label: '운전교습소 방명록', x: 645, y: 410, interactRadius: 72 }
   ]
 };
@@ -112,6 +116,7 @@ const ARCADE_INTERIOR = {
       interactRadius: 88
     },
     { id: 'arcade_sofa', type: 'chair', label: '오락실 대기 의자', x: 380, y: 205, interactRadius: 58 },
+    { id: 'manual_arcade', type: 'room_manual', label: '오락실 사용설명서', x: 115, y: 410, interactRadius: 72 },
     { id: 'guestbook_arcade', type: 'guestbook', label: '오락실 방명록', x: 645, y: 410, interactRadius: 72 }
   ]
 };
@@ -134,6 +139,7 @@ const MUSIC_ROOM_INTERIOR = {
     { id: 'jukebox_main', type: 'jukebox', label: '마실 주크박스 (음악 듣기)', x: 380, y: 235, interactRadius: 96 },
     { id: 'music_chair_l', type: 'chair', label: '감상 소파 (좌)', x: 205, y: 295, interactRadius: 60 },
     { id: 'music_chair_r', type: 'chair', label: '감상 소파 (우)', x: 555, y: 295, interactRadius: 60 },
+    { id: 'manual_music_room', type: 'room_manual', label: '음악방 사용설명서', x: 115, y: 410, interactRadius: 72 },
     { id: 'guestbook_music_room', type: 'guestbook', label: '음악방 방명록', x: 645, y: 410, interactRadius: 72 }
   ]
 };
@@ -149,6 +155,7 @@ const LIBRARY_INTERIOR = {
     { id: 'library_kiosk', type: 'library_kiosk', label: '도서 열람대 (274편 책장)', x: 380, y: 235, interactRadius: 96 },
     { id: 'library_chair_l', type: 'chair', label: '독서 테이블 (좌)', x: 200, y: 295, interactRadius: 60 },
     { id: 'library_chair_r', type: 'chair', label: '독서 테이블 (우)', x: 560, y: 295, interactRadius: 60 },
+    { id: 'manual_library', type: 'room_manual', label: '도서관 사용설명서', x: 115, y: 410, interactRadius: 72 },
     { id: 'guestbook_library', type: 'guestbook', label: '도서관 방명록', x: 645, y: 410, interactRadius: 72 }
   ]
 };
@@ -166,13 +173,33 @@ const TAROT_HOUSE_INTERIOR = {
     { id: 'tarot_table_main', type: 'tarot_table', label: '신비의 타로점 테이블', x: 380, y: 235, interactRadius: 96 },
     { id: 'tarot_chair_l', type: 'chair', label: '달빛 상담석 (좌)', x: 205, y: 295, interactRadius: 60 },
     { id: 'tarot_chair_r', type: 'chair', label: '별빛 상담석 (우)', x: 555, y: 295, interactRadius: 60 },
+    { id: 'manual_tarot_house', type: 'room_manual', label: '달빛 타로의 집 설명서', x: 115, y: 410, interactRadius: 72 },
     { id: 'guestbook_tarot_house', type: 'guestbook', label: '달빛 타로의 집 방명록', x: 645, y: 410, interactRadius: 72 }
+  ]
+};
+
+const SLEEP_ROOM_URL = 'https://kiuza1004.github.io/anti_cool_jam/';
+
+const SLEEP_ROOM_INTERIOR = {
+  width: 760,
+  height: 560,
+  walkBounds: { minX: 64, maxX: 696, minY: 108, maxY: 504 },
+  spawnX: 380,
+  spawnY: 410,
+  exitDoor: { x: 380, y: 512, radius: 68 },
+  objects: [
+    { id: 'sleep_pod_main', type: 'sleep_pod', label: '수면 음악 침대 (편안한 잠·Anti Cool Jam)', x: 380, y: 235, interactRadius: 96 },
+    { id: 'sleep_chair_l', type: 'chair', label: '포근한 빈백 (좌)', x: 205, y: 295, interactRadius: 60 },
+    { id: 'sleep_chair_r', type: 'chair', label: '포근한 빈백 (우)', x: 555, y: 295, interactRadius: 60 },
+    { id: 'manual_sleep_room', type: 'room_manual', label: '수면방 사용설명서', x: 115, y: 410, interactRadius: 72 },
+    { id: 'guestbook_sleep_room', type: 'guestbook', label: '수면방 방명록', x: 645, y: 410, interactRadius: 72 }
   ]
 };
 
 const PUBLIC_INTERIORS = {
   library: LIBRARY_INTERIOR,
   driving_school: DRIVING_SCHOOL_INTERIOR,
+  sleep_room: SLEEP_ROOM_INTERIOR,
   arcade: ARCADE_INTERIOR,
   music_room: MUSIC_ROOM_INTERIOR,
   tarot_house: TAROT_HOUSE_INTERIOR
@@ -252,6 +279,8 @@ module.exports = {
   LIBRARY_INTERIOR,
   TAROT_HOUSE_INTERIOR,
   TAROT_HOUSE_URL,
+  SLEEP_ROOM_INTERIOR,
+  SLEEP_ROOM_URL,
   MUSIC_REPO_CONFIG,
   PUBLIC_INTERIORS,
   ROOF_PALETTE,

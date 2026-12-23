@@ -429,6 +429,22 @@ function attachSocketHandlers(io, store) {
       });
     });
 
+    // 마실 수면방 수면 음악 감상 알림
+    socket.on('sleep:listening_start', () => {
+      if (player.roomId !== 'sleep_room') return;
+      io.to('sleep_room').emit('player:emoted', {
+        id: player.id,
+        emote: 'heart',
+        timestamp: Date.now()
+      });
+      io.to('sleep_room').emit('chat:message', {
+        id: `slp-${Date.now()}-${player.id}`,
+        kind: 'system',
+        message: `🌙 ${player.nickname}님이 수면 음악 침대에서 편안한 숙면 사운드를 감상하기 시작했습니다.`,
+        timestamp: Date.now()
+      });
+    });
+
     // 동네 전체 음악 방송 재생 / 예약 (한 번에 1곡 재생, 타 아바타 1곡씩 예약)
     function handleTownMusicRequest(payload) {
       const song = sanitizeSong(payload && payload.song);

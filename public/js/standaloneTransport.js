@@ -843,7 +843,9 @@ window.MasilStandalone = (function () {
                   ? '마실 음악방'
                   : (pData.roomId === 'library'
                     ? '마실 도서관'
-                    : (pData.roomId === 'tarot_house' ? '달빛 타로의 집' : '개인 주택')))));
+                    : (pData.roomId === 'tarot_house'
+                      ? '달빛 타로의 집'
+                      : (pData.roomId === 'sleep_room' ? '마실 수면방' : '개인 주택'))))));
           fire('chat:message', {
             id: `sys-join-${now}-${pData.id}`,
             kind: 'system',
@@ -1377,6 +1379,22 @@ window.MasilStandalone = (function () {
             senderId: selfState.id,
             senderName: selfState.nickname,
             message: '🔮 달빛 타로 테이블에서 신비한 타로점을 보기 시작했습니다!',
+            timestamp: Date.now()
+          };
+          fire('player:emoted', emo);
+          fire('chat:message', msg);
+          post('emote', emo);
+          post('chat', msg);
+        } else if (ev === 'sleep:listening_start') {
+          if (selfState.roomId !== 'sleep_room') return;
+          const emo = { id: selfState.id, emote: 'heart', roomId: 'sleep_room', timestamp: Date.now() };
+          const msg = {
+            id: `slp-${Date.now()}-${selfState.id}`,
+            kind: 'room',
+            roomId: 'sleep_room',
+            senderId: selfState.id,
+            senderName: selfState.nickname,
+            message: '🌙 수면 음악 침대에서 편안한 수면 음악을 감상하기 시작했습니다.',
             timestamp: Date.now()
           };
           fire('player:emoted', emo);

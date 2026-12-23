@@ -24,7 +24,8 @@
     driving_school: { id: 'driving_school', scopeKey: 'facility:driving_school', label: '마실 운전교습소 방명록', icon: '🚗' },
     arcade: { id: 'arcade', scopeKey: 'facility:arcade', label: '마실 오락실 방명록', icon: '🕹️' },
     music_room: { id: 'music_room', scopeKey: 'facility:music_room', label: '마실 음악방 방명록', icon: '🎵' },
-    tarot_house: { id: 'tarot_house', scopeKey: 'facility:tarot_house', label: '달빛 타로의 집 방명록', icon: '🔮' }
+    tarot_house: { id: 'tarot_house', scopeKey: 'facility:tarot_house', label: '달빛 타로의 집 방명록', icon: '🔮' },
+    sleep_room: { id: 'sleep_room', scopeKey: 'facility:sleep_room', label: '마실 수면방 방명록', icon: '🌙' }
   };
 
   function sanitizeId(raw) {
@@ -89,7 +90,7 @@
     return {
       id: 'welcome-1',
       title: '🏡 마실 마을 게시판에 오신 것을 환영합니다!',
-      content: '단독 주택가 "마실" 주민 누구나 글을 남기고 댓글로 소통할 수 있는 공용 게시판입니다.\n집 밖으로 나와 도서관·음악방·달빛 타로의 집·운전교습소·오락실도 방문해 보세요!',
+      content: '단독 주택가 "마실" 주민 누구나 글을 남기고 댓글로 소통할 수 있는 공용 게시판입니다.\n집 밖으로 나와 도서관·음악방·수면방·달빛 타로의 집·운전교습소·오락실도 방문해 보세요!',
       authorId: 'system',
       authorName: '마실 이장',
       createdAt: iso,

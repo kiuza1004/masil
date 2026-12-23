@@ -14,6 +14,7 @@ const JS_FILES = [
   'public/sw.js',
   'public/js/versionInfo.js',
   'public/js/worldData.js',
+  'public/js/manualData.js',
   'public/js/joystick.js',
   'public/js/renderer.js',
   'public/js/musicStats.js',
