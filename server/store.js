@@ -6,6 +6,7 @@ const crypto = require('crypto');
 const { getLotByIndex, ROOF_PALETTE, WALLPAPER_PALETTE } = require('./world');
 const musicStats = require('../public/js/musicStats');
 const communityStore = require('../public/js/communityStore');
+const adminHubStore = require('../public/js/adminHubStore');
 
 const DATA_DIR = path.join(__dirname, '..', 'data');
 const DB_PATH = path.join(DATA_DIR, 'db.json');
@@ -24,7 +25,8 @@ function createEmptyDb() {
     townGuestbook: [],
     houseGuestbooks: {},
     musicLedger: musicStats.createEmptyLedger(),
-    community: communityStore.createEmptyCommunity()
+    community: communityStore.createEmptyCommunity(),
+    adminHub: adminHubStore.createEmptyHub()
   };
 }
 
@@ -93,7 +95,10 @@ class Store {
         musicLedger: musicStats.cloneLedger(parsed.musicLedger),
         community: parsed.community
           ? communityStore.cloneCommunity(parsed.community)
-          : communityStore.createEmptyCommunity()
+          : communityStore.createEmptyCommunity(),
+        adminHub: parsed.adminHub
+          ? adminHubStore.cloneHub(parsed.adminHub)
+          : adminHubStore.createEmptyHub()
       };
       if (!parsed.community) {
         communityStore.migrateLegacyDbIntoCommunity(loaded.community, loaded);
@@ -461,6 +466,59 @@ class Store {
   addHouseGuestbook(ownerId, authorId, message) {
     const res = this.addGuestbookEntry('house', ownerId, authorId, { content: message });
     return res.entry || null;
+  }
+
+  recordAdminRoomPresence(payload) {
+    if (!this.db.adminHub) this.db.adminHub = adminHubStore.createEmptyHub();
+    const rec = adminHubStore.recordRoomPresence(this.db.adminHub, payload);
+    this._save();
+    return rec;
+  }
+
+  removeAdminRoomUser(channel, userId) {
+    if (!this.db.adminHub) this.db.adminHub = adminHubStore.createEmptyHub();
+    const rec = adminHubStore.removeRoomUser(this.db.adminHub, channel, userId);
+    this._save();
+    return rec;
+  }
+
+  getAdminHubView(viewerId, currentChannel) {
+    if (!this.db.adminHub) this.db.adminHub = adminHubStore.createEmptyHub();
+    return adminHubStore.getDashboardView(this.db.adminHub, viewerId, currentChannel);
+  }
+
+  addAdminOpinion(authorId, payload) {
+    if (!this.db.adminHub) this.db.adminHub = adminHubStore.createEmptyHub();
+    const author = this.db.users[this.sanitizeId(authorId)];
+    if (!author) return { error: '유효하지 않은 사용자입니다.' };
+    const res = adminHubStore.addOpinion(this.db.adminHub, {
+      ...(payload || {}),
+      authorId: author.id,
+      authorName: author.nickname
+    });
+    if (!res.error) this._save();
+    return res;
+  }
+
+  replyAdminOpinion(actorId, opinionId, replyContent) {
+    if (!this.db.adminHub) this.db.adminHub = adminHubStore.createEmptyHub();
+    const actor = this.db.users[this.sanitizeId(actorId)];
+    const res = adminHubStore.replyOpinion(
+      this.db.adminHub,
+      actorId,
+      (actor && actor.nickname) || '마실 관리자',
+      opinionId,
+      replyContent
+    );
+    if (!res.error) this._save();
+    return res;
+  }
+
+  deleteAdminOpinion(actorId, opinionId) {
+    if (!this.db.adminHub) this.db.adminHub = adminHubStore.createEmptyHub();
+    const res = adminHubStore.deleteOpinion(this.db.adminHub, actorId, opinionId);
+    if (!res.error) this._save();
+    return res;
   }
 }
 

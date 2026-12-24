@@ -17,6 +17,7 @@ const CORE_ASSETS = [
   './js/musicPlayer.js',
   './js/libraryReader.js',
   './js/communityStore.js',
+  './js/adminHubStore.js',
   './js/mqttMini.js',
   './js/standaloneTransport.js',
   './js/app.js'

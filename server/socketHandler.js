@@ -2,6 +2,7 @@
 
 const { TOWN_CONFIG, HOUSE_INTERIOR, PUBLIC_INTERIORS, clampPosition, distance } = require('./world');
 const musicStats = require('../public/js/musicStats');
+const adminHubStore = require('../public/js/adminHubStore');
 
 const ALLOWED_EMOTES = new Set(['wave', 'heart', 'laugh', 'clap', 'coffee', 'wow']);
 const RPS_CHOICES = new Set(['rock', 'paper', 'scissors']);
@@ -267,10 +268,15 @@ function attachSocketHandlers(io, store) {
 
     userSockets.set(user.id, socket.id);
 
+    const channelCode = adminHubStore.normalizeChannel(
+      (socket.handshake.auth && socket.handshake.auth.channel) || 'masil-server'
+    );
+
     const player = {
       id: user.id,
       nickname: user.nickname,
       role: user.role === 'admin' ? 'admin' : 'user',
+      channel: channelCode,
       avatar: user.avatar,
       roomId: null,
       x: HOUSE_INTERIOR.spawnX,
@@ -283,10 +289,49 @@ function attachSocketHandlers(io, store) {
     };
     players.set(user.id, player);
 
+    function syncServerRoomPresence() {
+      const now = Date.now();
+      const channelUsers = Array.from(players.values())
+        .filter((p) => (p.channel || 'masil-server') === channelCode)
+        .map((p) => ({ id: p.id, nickname: p.nickname, roomId: p.roomId || 'town', lastSeenAt: now }));
+      store.recordAdminRoomPresence({
+        channel: channelCode,
+        activeUsers: channelUsers,
+        houses: store.getAllHouses()
+      });
+      for (const [uid, p] of players.entries()) {
+        if (!adminHubStore.isAdminUserId(uid)) continue;
+        const sid = userSockets.get(uid);
+        if (sid) {
+          io.to(sid).emit('admin:hub_state', {
+            ...store.getAdminHubView(uid, p.channel || channelCode),
+            isPush: true
+          });
+        }
+      }
+    }
+
+    function broadcastAdminHub(originSocketId, notifyChannel) {
+      for (const [uid, p] of players.entries()) {
+        const sid = userSockets.get(uid);
+        if (!sid) continue;
+        const isAdm = adminHubStore.isAdminUserId(uid);
+        const sameCh = !notifyChannel || (p.channel || 'masil-server') === notifyChannel;
+        if (!isAdm && !sameCh) continue;
+        io.to(sid).emit('admin:hub_state', {
+          ...store.getAdminHubView(uid, p.channel || channelCode),
+          openModal: sid === originSocketId,
+          isPush: sid !== originSocketId
+        });
+      }
+    }
+
     // 최초 접속은 자신의 단독 주택 실내 공간에서 시작
     const homeRoomId = `house:${user.id}`;
     switchRoom(socket, player, homeRoomId, HOUSE_INTERIOR.spawnX, HOUSE_INTERIOR.spawnY);
     broadcastHouses();
+    syncServerRoomPresence();
+    socket.emit('admin:hub_state', { ...store.getAdminHubView(user.id, channelCode), isPush: true });
     socket.emit('music:state', serializeTownMusic());
     socket.emit('music:ledger', store.getMusicLedger());
     socket.broadcast.emit('chat:message', {
@@ -1028,6 +1073,65 @@ function attachSocketHandlers(io, store) {
       }
     });
 
+    // 관리자 센터(개설 방 목록 조회) 및 관리자 방 의견·답변
+    socket.on('admin:hub_get', (payload) => {
+      syncServerRoomPresence();
+      socket.emit('admin:hub_state', {
+        ...store.getAdminHubView(player.id, channelCode),
+        openModal: Boolean(payload && payload.openModal),
+        initialTab: payload && payload.initialTab
+      });
+    });
+
+    socket.on('admin:opinion_add', (payload) => {
+      if (!payload || typeof payload !== 'object') return;
+      const res = store.addAdminOpinion(player.id, {
+        title: payload.title,
+        content: payload.content,
+        channel: channelCode,
+        sourceRoomId: player.roomId || 'admin_room'
+      });
+      if (res.error) {
+        socket.emit('notice', { message: res.error });
+        return;
+      }
+      broadcastAdminHub(socket.id, channelCode);
+      socket.emit('notice', { message: '💌 관리자에게 의견이 전달되었습니다!' });
+      const adminSid = userSockets.get(adminHubStore.ADMIN_ID);
+      if (adminSid && adminSid !== socket.id) {
+        io.to(adminSid).emit('notice', {
+          message: `💌 [${channelCode}] 방에서 ${player.nickname}님이 관리자 의견을 남겼습니다.`
+        });
+      }
+    });
+
+    socket.on('admin:opinion_reply', (payload) => {
+      if (!payload || typeof payload !== 'object') return;
+      const res = store.replyAdminOpinion(player.id, payload.opinionId, payload.content);
+      if (res.error) {
+        socket.emit('notice', { message: res.error });
+        return;
+      }
+      broadcastAdminHub(socket.id, res.opinion.channel);
+      socket.emit('notice', { message: '✅ 관리자 답변이 등록되었습니다.' });
+      const authorSid = userSockets.get(res.opinion.authorId);
+      if (authorSid && authorSid !== socket.id) {
+        io.to(authorSid).emit('notice', {
+          message: '👑 관리자가 남기신 의견에 답변을 등록했습니다! 관리자 방에서 확인해 보세요.'
+        });
+      }
+    });
+
+    socket.on('admin:opinion_delete', (payload) => {
+      if (!payload || typeof payload !== 'object') return;
+      const res = store.deleteAdminOpinion(player.id, payload.opinionId);
+      if (res.error) {
+        socket.emit('notice', { message: res.error });
+        return;
+      }
+      broadcastAdminHub(socket.id, null);
+    });
+
     socket.on('disconnect', () => {
       // 이미 새 소켓으로 대체된 경우는 정리하지 않음
       if (userSockets.get(user.id) === socket.id) {
@@ -1036,6 +1140,8 @@ function attachSocketHandlers(io, store) {
         if (player.roomId) {
           io.to(player.roomId).emit('player:left', { id: player.id });
         }
+        store.removeAdminRoomUser(channelCode, user.id);
+        broadcastAdminHub(null, channelCode);
         broadcastOnlineList();
       }
     });

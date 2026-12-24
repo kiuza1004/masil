@@ -13,6 +13,7 @@
     TAROT_HOUSE_URL,
     SLEEP_ROOM_INTERIOR,
     SLEEP_ROOM_URL,
+    ADMIN_ROOM_INTERIOR,
     MUSIC_REPO_CONFIG,
     PUBLIC_INTERIORS,
     WALLPAPER_MAP,
@@ -23,6 +24,7 @@
   } = window.MasilWorld;
   const musicStats = window.MasilMusicStats;
   const manualData = window.MasilManual;
+  const adminHubStore = window.MasilAdminHub;
 
   const TOKEN_KEY = 'masil_auth_token_v1';
   const SERVER_URL_KEY = 'masil_server_url_v1';
@@ -65,6 +67,8 @@
   const btnLibraryOpen = document.getElementById('btnLibraryOpen');
   const btnTarotOpen = document.getElementById('btnTarotOpen');
   const btnSleepRoomOpen = document.getElementById('btnSleepRoomOpen');
+  const btnAdminOpinion = document.getElementById('btnAdminOpinion');
+  const btnAdminHub = document.getElementById('btnAdminHub');
   const btnTownBoardOpen = document.getElementById('btnTownBoardOpen');
   const btnRoomGuestbook = document.getElementById('btnRoomGuestbook');
   const btnRoomManual = document.getElementById('btnRoomManual');
@@ -113,9 +117,17 @@
     pendingLibraryModal: false,
     pendingTarotModal: false,
     pendingSleepModal: false,
+    pendingAdminDesk: false,
     pendingManualTarget: null,
     pendingBoardModal: false,
     pendingGuestbookTarget: null,
+    adminHubModalOpen: false,
+    adminHubTab: 'rooms',
+    adminHubChannelFilter: 'all',
+    adminHubStatusFilter: 'all',
+    adminHubOnlineOnly: false,
+    adminHubData: null,
+    adminReplyingOpinionId: null,
     guestbookModalOpen: false,
     guestbookModalScopeKey: '',
     guestbookData: null,
@@ -218,6 +230,7 @@
   function openModal(html, options) {
     state.guestbookModalOpen = false;
     state.boardModalOpen = false;
+    state.adminHubModalOpen = false;
     modalSheet.classList.toggle('modal-wide', Boolean(options && options.wide));
     modalSheet.classList.toggle('tarot-modal-sheet', Boolean(options && options.tarotTheme));
     modalSheet.classList.toggle('sleep-modal-sheet', Boolean(options && options.sleepTheme));
@@ -237,6 +250,8 @@
     state.boardView = 'list';
     state.boardActivePostId = null;
     state.boardEditingPostId = null;
+    state.adminHubModalOpen = false;
+    state.adminReplyingOpinionId = null;
     libraryReader.stopReading();
     modalBackdrop.classList.add('hidden');
     modalSheet.classList.remove('modal-wide', 'tarot-modal-sheet', 'sleep-modal-sheet');
@@ -381,7 +396,7 @@
 
     const socket = state.mode === 'standalone'
       ? window.MasilStandalone.createSocket(token, state.channelCode)
-      : window.io(state.serverBase || undefined, { auth: { token } });
+      : window.io(state.serverBase || undefined, { auth: { token, channel: state.channelCode } });
     state.socket = socket;
 
     socket.on('transport:status', ({ status }) => {
@@ -419,6 +434,7 @@
       state.pendingLibraryModal = false;
       state.pendingTarotModal = false;
       state.pendingSleepModal = false;
+      state.pendingAdminDesk = false;
       state.pendingManualTarget = null;
       state.selectedPlayerId = null;
       state.players.clear();
@@ -465,6 +481,8 @@
         where = '🔮 달빛 타로의 집에 입장했습니다! 신비의 타로 테이블을 탭하거나 상단 [타로점 보기]를 누르세요.';
       } else if (data.roomId === 'sleep_room') {
         where = '🌙 마실 수면방에 입장했습니다! 수면 침대를 탭하거나 상단 [수면 음악 듣기]를 눌러 편안히 쉬세요.';
+      } else if (data.roomId === 'admin_room') {
+        where = '👑 마실 관리자 방에 입장했습니다! 중앙 의견함 데스크를 탭하거나 상단 [관리자에게 한마디]를 누르세요.';
       } else {
         where = `${(data.houseMeta && data.houseMeta.title) || '내 집'}에 입장했습니다. 아래 문으로 나가면 도시로 이동해요.`;
       }
@@ -644,6 +662,20 @@
       }
     });
 
+    socket.on('admin:hub_state', (data) => {
+      if (!data) return;
+      state.adminHubData = data;
+      updateAdminHubBadge();
+      if (data.openModal) {
+        if (data.initialTab === 'rooms' || data.initialTab === 'opinions') {
+          state.adminHubTab = data.initialTab;
+        }
+        renderAdminHubModal(data);
+      } else if (state.adminHubModalOpen && !isTypingInModal()) {
+        renderAdminHubModal(data);
+      }
+    });
+
     socket.on('music:state', (musicState) => {
       musicPlayer.handleTownMusicState(musicState);
     });
@@ -681,6 +713,9 @@
     state.statsViewMode = 'announced';
     state.guestbookData = null;
     state.boardData = null;
+    state.adminHubData = null;
+    state.adminHubModalOpen = false;
+    state.adminReplyingOpinionId = null;
     state.pendingBoardModal = false;
     state.pendingGuestbookTarget = null;
     state.players.clear();
@@ -703,7 +738,10 @@
     const isLibrary = state.roomId === 'library';
     const isTarotHouse = state.roomId === 'tarot_house';
     const isSleepRoom = state.roomId === 'sleep_room';
+    const isAdminRoom = state.roomId === 'admin_room';
+    const isAdminHouse = state.roomId === 'house:kss_admin';
     const isMyHouse = state.roomId === `house:${state.user.id}`;
+    const isAdminUser = Boolean(state.user && (state.user.role === 'admin' || state.user.id === (musicStats && musicStats.ADMIN_ID)));
 
     btnExitHouse.classList.toggle('hidden', isTown);
     btnGoHome.classList.toggle('hidden', isMyHouse);
@@ -714,6 +752,11 @@
     if (btnLibraryOpen) btnLibraryOpen.classList.toggle('hidden', !isLibrary);
     if (btnTarotOpen) btnTarotOpen.classList.toggle('hidden', !isTarotHouse);
     if (btnSleepRoomOpen) btnSleepRoomOpen.classList.toggle('hidden', !isSleepRoom);
+    if (btnAdminOpinion) btnAdminOpinion.classList.toggle('hidden', !(isAdminRoom || isAdminHouse));
+    if (btnAdminHub) {
+      btnAdminHub.classList.toggle('hidden', !isAdminUser);
+      updateAdminHubBadge();
+    }
     if (btnTownBoardOpen) btnTownBoardOpen.classList.toggle('hidden', !isTown);
     if (btnRoomGuestbook) btnRoomGuestbook.classList.toggle('hidden', isTown);
     if (btnRoomManual) btnRoomManual.textContent = isTown ? '📖 마을 설명서' : '📖 방 설명서';
@@ -722,13 +765,12 @@
     const netBaseTag = state.mode === 'server'
       ? '🟢 서버'
       : (state.transportStatus === 'connected' ? '🟢 온라인' : '🟡 연결 중');
-    const isAdminUser = Boolean(state.user && (state.user.role === 'admin' || state.user.id === (musicStats && musicStats.ADMIN_ID)));
     const netTag = isAdminUser ? `${netBaseTag} · 👑 관리자` : netBaseTag;
     const townPeerCount = state.onlineUsers.filter((u) => u.id !== state.user.id && u.roomId === 'town').length;
 
     if (isTown) {
       locationTitle.textContent = '🌳 마실 단독 주택가 도시';
-      locationSub.textContent = `${netTag} · 6대 공용시설 · 중앙공원`;
+      locationSub.textContent = `${netTag} · 7대 공용시설 · 중앙공원`;
     } else if (isDrivingSchool) {
       locationTitle.textContent = '🚗 마실 운전교습소';
       locationSub.textContent = `${netTag} · Motion Driver 1 운전연습장`;
@@ -747,6 +789,9 @@
     } else if (isSleepRoom) {
       locationTitle.textContent = '🌙 마실 수면방';
       locationSub.textContent = `${netTag} · Anti Cool Jam 숙면 음악 라운지`;
+    } else if (isAdminRoom) {
+      locationTitle.textContent = '👑 마실 관리자 방';
+      locationSub.textContent = `${netTag} · 주민 의견함 · 관리자 운영실`;
     } else {
       const meta = state.houseMeta || {};
       const lockBadge = meta.isOpen ? '🔓 열림' : '🔒 잠김';
@@ -777,7 +822,8 @@
         arcade: '오락실',
         music_room: '음악방',
         library: '도서관',
-        tarot_house: '타로집'
+        tarot_house: '타로집',
+        admin_room: '관리실'
       };
       const roomTag = CHAT_ROOM_TAGS[msg.roomId] || '집';
       el.textContent = `[전체·${roomTag}] ${msg.senderName}: ${msg.message}`;
@@ -869,6 +915,12 @@
   if (btnSleepRoomOpen) {
     btnSleepRoomOpen.addEventListener('click', openSleepRoomModal);
   }
+  if (btnAdminOpinion) {
+    btnAdminOpinion.addEventListener('click', () => openAdminHubModal('opinions'));
+  }
+  if (btnAdminHub) {
+    btnAdminHub.addEventListener('click', () => openAdminHubModal('rooms'));
+  }
   if (btnTownBoardOpen) {
     btnTownBoardOpen.addEventListener('click', openTownBoardModal);
   }
@@ -921,6 +973,8 @@
       openTarotModal();
     } else if (act.type === 'sleep_pod') {
       openSleepRoomModal();
+    } else if (act.type === 'admin_desk') {
+      openAdminHubModal('opinions');
     } else if (act.type === 'room_manual') {
       openManualModal(state.roomId || 'main');
     } else if (act.type === 'board') {
@@ -968,6 +1022,7 @@
         state.pendingLibraryModal = false;
         state.pendingTarotModal = false;
         state.pendingSleepModal = false;
+        state.pendingAdminDesk = false;
         state.pendingManualTarget = null;
         state.pendingBoardModal = false;
         state.pendingGuestbookTarget = null;
@@ -989,6 +1044,7 @@
         state.pendingLibraryModal = false;
         state.pendingTarotModal = false;
         state.pendingSleepModal = false;
+        state.pendingAdminDesk = false;
         state.pendingManualTarget = null;
         state.pendingBoardModal = false;
         state.pendingGuestbookTarget = null;
@@ -1106,9 +1162,30 @@
         state.pendingLibraryModal = false;
         state.pendingTarotModal = false;
         state.pendingSleepModal = true;
+        state.pendingAdminDesk = false;
         state.pendingManualTarget = null;
         state.moveTarget = { x: pod.x, y: pod.y + 48 };
         showToast('🌙 수면 음악 침대로 이동합니다.', 1800);
+        return;
+      }
+    }
+
+    // 2-4d. 관리자 방 안에서 의견함 데스크를 탭하면 이동 후 자동 열기
+    if (state.roomId === 'admin_room') {
+      const desk = ADMIN_ROOM_INTERIOR.objects.find((o) => o.type === 'admin_desk');
+      if (desk && Math.hypot(worldPos.x - desk.x, worldPos.y - desk.y) <= 92) {
+        state.selectedPlayerId = null;
+        state.pendingExitHouse = false;
+        state.pendingDrivingPractice = false;
+        state.pendingArcadeMachine = null;
+        state.pendingMusicModal = false;
+        state.pendingLibraryModal = false;
+        state.pendingTarotModal = false;
+        state.pendingSleepModal = false;
+        state.pendingAdminDesk = true;
+        state.pendingManualTarget = null;
+        state.moveTarget = { x: desk.x, y: desk.y + 48 };
+        showToast('💌 관리자 의견함 데스크로 이동합니다.', 1800);
         return;
       }
     }
@@ -1241,6 +1318,7 @@
     state.pendingLibraryModal = false;
     state.pendingTarotModal = false;
     state.pendingSleepModal = false;
+    state.pendingAdminDesk = false;
     state.pendingManualTarget = null;
     state.pendingBoardModal = false;
     state.pendingGuestbookTarget = null;
@@ -1371,6 +1449,7 @@
     const SHORT_LABELS = {
       town: '🌳 도시·공원',
       house: '🏡 내 집',
+      admin_room: '👑 관리자 방',
       sleep_room: '🌙 수면방',
       tarot_house: '🔮 타로의 집',
       library: '📚 도서관',
@@ -1458,6 +1537,383 @@
     }
 
     renderManual();
+  }
+
+  // ===== 관리자 센터 (개설된 방 목록) & 관리자 방 의견함·답변 =====
+  function formatAdminShortTime(val) {
+    if (!val) return '';
+    const d = typeof val === 'number' ? new Date(val) : new Date(String(val));
+    if (Number.isNaN(d.getTime())) return '';
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mi = String(d.getMinutes()).padStart(2, '0');
+    return `${mm}/${dd} ${hh}:${mi}`;
+  }
+
+  function formatInteriorRoomLabel(roomId) {
+    const MAP = {
+      town: '도시',
+      library: '도서관',
+      music_room: '음악방',
+      sleep_room: '수면방',
+      tarot_house: '타로의 집',
+      admin_room: '관리자 방',
+      driving_school: '운전교습소',
+      arcade: '오락실'
+    };
+    if (MAP[roomId]) return MAP[roomId];
+    if (roomId && String(roomId).startsWith('house:')) {
+      return `${String(roomId).slice(6)}의 집`;
+    }
+    return '실내';
+  }
+
+  function updateAdminHubBadge() {
+    if (!btnAdminHub) return;
+    const sum = state.adminHubData && state.adminHubData.summary;
+    if (sum && sum.unansweredOpinions > 0) {
+      btnAdminHub.textContent = `👑 관리자 센터 (미답변 ${sum.unansweredOpinions})`;
+    } else if (sum && sum.totalRooms > 0) {
+      btnAdminHub.textContent = `👑 관리자 센터 (방 ${sum.totalRooms})`;
+    } else {
+      btnAdminHub.textContent = '👑 관리자 센터';
+    }
+  }
+
+  function switchStandaloneChannel(nextChannel) {
+    if (state.mode !== 'standalone' || !state.token || !state.user) return;
+    const clean = adminHubStore ? adminHubStore.normalizeChannel(nextChannel) : String(nextChannel || '').trim();
+    if (!clean || clean === state.channelCode) return;
+    state.channelCode = clean;
+    localStorage.setItem(CHANNEL_KEY, clean);
+    if (authChannelInput) authChannelInput.value = clean;
+    closeModal();
+    enterWorld(state.token, state.user);
+    showToast(`🚪 [${clean}] 방(채널)으로 이동했습니다.`, 2600);
+  }
+
+  function openAdminHubModal(preferredTab) {
+    if (!state.socket || !state.user) return;
+    const isAdminUser = Boolean(state.user.role === 'admin' || state.user.id === (musicStats && musicStats.ADMIN_ID));
+    state.adminHubTab = isAdminUser ? (preferredTab === 'opinions' ? 'opinions' : 'rooms') : 'opinions';
+    state.adminHubModalOpen = true;
+    state.adminReplyingOpinionId = null;
+    state.socket.emit('admin:hub_get', { openModal: true, initialTab: state.adminHubTab });
+    if (state.adminHubData) {
+      renderAdminHubModal(state.adminHubData);
+    }
+  }
+
+  function renderAdminHubModal(data) {
+    if (!data || !state.user) return;
+    const isAdmin = Boolean(data.isAdmin);
+    const currentChannel = data.currentChannel || state.channelCode || 'masil-public';
+    const rooms = Array.isArray(data.rooms) ? data.rooms : [];
+    const opinions = Array.isArray(data.opinions) ? data.opinions : [];
+    const sum = data.summary || {};
+
+    if (!isAdmin) {
+      const listHtml = opinions.length === 0
+        ? '<p style="text-align:center;color:var(--muted);font-size:13px;padding:18px 0;">아직 이 방에서 남긴 의견이 없습니다. 관리자에게 하고 싶은 말을 남겨 보세요!</p>'
+        : opinions.map((op) => `
+          <div class="admin-opinion-card ${op.reply ? 'replied' : ''}">
+            <div class="admin-room-head">
+              <div>
+                <span class="admin-channel-tag">📍 방: #${escapeHtml(op.channel)}</span>
+                <span class="admin-status-pill ${op.reply ? 'done' : 'pending'}">${op.reply ? '✅ 답변 완료' : '⏳ 답변 대기'}</span>
+              </div>
+              <span style="font-size:11px;color:var(--muted);">${escapeHtml(op.authorName)} · ${escapeHtml(formatAdminShortTime(op.createdAt))}</span>
+            </div>
+            ${op.title ? `<div class="guestbook-entry-title">${escapeHtml(op.title)}</div>` : ''}
+            <div class="guestbook-entry-msg">${escapeHtml(op.content)}</div>
+            ${op.reply ? `
+              <div class="admin-reply-box">
+                <div class="admin-reply-head">
+                  <span>👑 ${escapeHtml(op.reply.authorName || '마실 관리자')} 답변</span>
+                  <span>${escapeHtml(formatAdminShortTime(op.reply.repliedAt))}</span>
+                </div>
+                <div>${escapeHtml(op.reply.content)}</div>
+              </div>
+            ` : ''}
+          </div>
+        `).join('');
+
+      openModal(`
+        <div class="modal-header">
+          <h3>💌 관리자에게 하고 싶은 말</h3>
+          <button class="modal-close" data-close-modal type="button">✕</button>
+        </div>
+        <div class="notepad-notice">
+          현재 접속 중인 방(채널) <strong>#${escapeHtml(currentChannel)}</strong> 태그와 함께 관리자에게 전달되며, 관리자 답변도 이 창에서 바로 확인할 수 있습니다.
+        </div>
+        <form id="adminOpinionForm" class="notepad-form" style="margin-bottom:10px;">
+          <input id="adminOpTitle" class="notepad-input" type="text" maxlength="60" placeholder="제목 (선택, 예: 방 이용 건의 / 오류 제보)">
+          <textarea id="adminOpContent" class="notepad-textarea" rows="3" maxlength="1000" placeholder="관리자에게 하고 싶은 말이나 건의사항을 자유롭게 적어주세요." required></textarea>
+          <div class="notepad-actions-row">
+            <span style="font-size:11px;color:var(--muted);">📍 작성 방: #${escapeHtml(currentChannel)}</span>
+            <button class="btn btn-primary btn-sm" type="submit">💌 관리자에게 보내기</button>
+          </div>
+        </form>
+        <div style="font-size:12px;font-weight:800;margin-bottom:6px;color:#1d3557;">📋 이 방(#${escapeHtml(currentChannel)}) 의견 및 관리자 답변 (${opinions.length}건)</div>
+        <div class="admin-hub-list">${listHtml}</div>
+      `, { wide: true });
+      state.adminHubModalOpen = true;
+
+      const form = document.getElementById('adminOpinionForm');
+      if (form) {
+        form.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const title = (document.getElementById('adminOpTitle').value || '').trim();
+          const content = (document.getElementById('adminOpContent').value || '').trim();
+          if (!content) return;
+          state.socket.emit('admin:opinion_add', { title, content });
+        });
+      }
+      return;
+    }
+
+    // 관리자(kss_admin) 전용 통합 대시보드 (개설된 방 목록 + 방별 의견 & 답변)
+    const activeTab = state.adminHubTab === 'opinions' ? 'opinions' : 'rooms';
+    let bodyHtml = '';
+
+    if (activeTab === 'rooms') {
+      const visibleRooms = state.adminHubOnlineOnly ? rooms.filter((r) => r.isOnline) : rooms;
+      const roomsHtml = visibleRooms.length === 0
+        ? '<p style="text-align:center;color:var(--muted);font-size:13px;padding:18px 0;">조건에 맞는 개설 방이 없습니다.</p>'
+        : visibleRooms.map((r) => {
+          const usersText = r.activeUsers && r.activeUsers.length > 0
+            ? r.activeUsers.map((u) => `${u.nickname}(${formatInteriorRoomLabel(u.roomId)})`).join(', ')
+            : '현재 접속자 없음';
+          return `
+            <div class="admin-room-card ${r.isOnline ? 'online' : ''}">
+              <div class="admin-room-head">
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                  <span class="admin-channel-tag">🏠 #${escapeHtml(r.channel)}</span>
+                  <span class="admin-status-pill ${r.isOnline ? 'live' : 'idle'}">${r.isOnline ? `🟢 사용 중 (${r.onlineCount}명)` : '⚪ 대기(이력)'}</span>
+                  ${r.isCurrent ? '<span class="admin-status-pill pending">📍 현재 내 위치</span>' : ''}
+                </div>
+                <span style="font-size:11px;color:var(--muted);">최근 활동: ${escapeHtml(formatAdminShortTime(r.lastActiveAt))}</span>
+              </div>
+              <div style="font-size:12px;color:var(--text);">
+                <strong>접속자:</strong> ${escapeHtml(usersText)}
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;font-size:11px;color:var(--muted);">
+                <span>주택 ${r.houseCount}채 · 의견 ${r.opinionCount}건${r.unansweredCount > 0 ? ` (미답변 ${r.unansweredCount}건)` : ''}</span>
+                <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                  ${state.mode === 'standalone' && !r.isCurrent ? `<button class="btn btn-primary btn-sm" data-admin-join-ch="${escapeHtml(r.channel)}" type="button">🚪 이 방 들어가기</button>` : ''}
+                  <button class="btn btn-ghost btn-sm" data-admin-filter-op="${escapeHtml(r.channel)}" type="button">💬 의견 보기 (${r.opinionCount})</button>
+                </div>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+      bodyHtml = `
+        <div class="admin-filter-bar">
+          <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:700;cursor:pointer;">
+            <input id="chkAdminOnlineOnly" type="checkbox" ${state.adminHubOnlineOnly ? 'checked' : ''}>
+            🟢 현재 사용 중인 방만 보기
+          </label>
+          <button id="btnAdminRefreshHub" class="btn btn-ghost btn-sm" type="button">↻ 목록 갱신</button>
+        </div>
+        <div class="admin-hub-list">${roomsHtml}</div>
+      `;
+    } else {
+      const channelSet = new Set();
+      rooms.forEach((r) => channelSet.add(r.channel));
+      opinions.forEach((op) => channelSet.add(op.channel));
+      const allChannels = Array.from(channelSet).sort();
+
+      const filteredOpinions = opinions.filter((op) => {
+        if (state.adminHubChannelFilter !== 'all' && op.channel !== state.adminHubChannelFilter) return false;
+        if (state.adminHubStatusFilter === 'unanswered' && op.reply) return false;
+        if (state.adminHubStatusFilter === 'answered' && !op.reply) return false;
+        return true;
+      });
+
+      const opsHtml = filteredOpinions.length === 0
+        ? '<p style="text-align:center;color:var(--muted);font-size:13px;padding:18px 0;">해당 조건의 주민 의견이 없습니다.</p>'
+        : filteredOpinions.map((op) => {
+          const isEditingReply = state.adminReplyingOpinionId === op.id;
+          return `
+            <div class="admin-opinion-card ${op.reply ? 'replied' : ''}">
+              <div class="admin-room-head">
+                <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
+                  <span class="admin-channel-tag">📍 방: #${escapeHtml(op.channel)}</span>
+                  <span class="admin-status-pill ${op.reply ? 'done' : 'pending'}">${op.reply ? '✅ 답변 완료' : '⏳ 미답변'}</span>
+                </div>
+                <span style="font-size:11px;color:var(--muted);">${escapeHtml(op.authorName)} (@${escapeHtml(op.authorId)}) · ${escapeHtml(formatAdminShortTime(op.createdAt))}</span>
+              </div>
+              ${op.title ? `<div class="guestbook-entry-title">${escapeHtml(op.title)}</div>` : ''}
+              <div class="guestbook-entry-msg">${escapeHtml(op.content)}</div>
+              ${op.reply ? `
+                <div class="admin-reply-box">
+                  <div class="admin-reply-head">
+                    <span>👑 ${escapeHtml(op.reply.authorName || '마실 관리자')} 답변</span>
+                    <span>${escapeHtml(formatAdminShortTime(op.reply.repliedAt))}</span>
+                  </div>
+                  <div>${escapeHtml(op.reply.content)}</div>
+                </div>
+              ` : ''}
+              ${isEditingReply ? `
+                <form class="notepad-form" data-admin-reply-form="${escapeHtml(op.id)}">
+                  <textarea class="notepad-textarea" name="replyContent" rows="3" maxlength="1000" placeholder="주민에게 보낼 답변 내용을 입력하세요." required>${escapeHtml(op.reply ? op.reply.content : '')}</textarea>
+                  <div class="notepad-actions-row">
+                    <button class="btn btn-ghost btn-sm" data-admin-cancel-reply type="button">취소</button>
+                    <button class="btn btn-primary btn-sm" type="submit">✅ 답변 저장</button>
+                  </div>
+                </form>
+              ` : `
+                <div class="memo-card-actions">
+                  <button class="btn btn-primary btn-sm" data-admin-open-reply="${escapeHtml(op.id)}" type="button">${op.reply ? '✏️ 답변 수정' : '💬 답변 작성'}</button>
+                  ${state.mode === 'standalone' && op.channel !== currentChannel ? `<button class="btn btn-ghost btn-sm" data-admin-join-ch="${escapeHtml(op.channel)}" type="button">🚪 해당 방 이동</button>` : ''}
+                  <button class="btn btn-ghost btn-sm" data-admin-del-op="${escapeHtml(op.id)}" type="button">🗑️ 삭제</button>
+                </div>
+              `}
+            </div>
+          `;
+        }).join('');
+
+      bodyHtml = `
+        <div class="admin-filter-bar">
+          <select id="selAdminChannelFilter" class="notepad-input" style="width:auto;min-width:130px;">
+            <option value="all" ${state.adminHubChannelFilter === 'all' ? 'selected' : ''}>전체 방 (${allChannels.length})</option>
+            ${allChannels.map((ch) => `<option value="${escapeHtml(ch)}" ${state.adminHubChannelFilter === ch ? 'selected' : ''}>#${escapeHtml(ch)}</option>`).join('')}
+          </select>
+          <div style="display:flex;gap:4px;flex-wrap:wrap;">
+            <button class="manual-room-pill ${state.adminHubStatusFilter === 'all' ? 'active' : ''}" data-op-status="all" type="button">전체</button>
+            <button class="manual-room-pill ${state.adminHubStatusFilter === 'unanswered' ? 'active' : ''}" data-op-status="unanswered" type="button">⏳ 미답변</button>
+            <button class="manual-room-pill ${state.adminHubStatusFilter === 'answered' ? 'active' : ''}" data-op-status="answered" type="button">✅ 답변완료</button>
+          </div>
+        </div>
+        <div class="admin-hub-list">${opsHtml}</div>
+        <details class="community-admin-box" style="margin-top:8px;margin-bottom:0;">
+          <summary>✍️ 현재 방(#${escapeHtml(currentChannel)})에 공지/의견 직접 남기기</summary>
+          <form id="adminOpinionForm" class="notepad-form" style="margin-top:6px;">
+            <input id="adminOpTitle" class="notepad-input" type="text" maxlength="60" placeholder="제목 (선택)">
+            <textarea id="adminOpContent" class="notepad-textarea" rows="2" maxlength="1000" placeholder="내용을 입력하세요." required></textarea>
+            <div class="notepad-actions-row">
+              <span style="font-size:11px;color:var(--muted);">📍 #${escapeHtml(currentChannel)}</span>
+              <button class="btn btn-primary btn-sm" type="submit">등록</button>
+            </div>
+          </form>
+        </details>
+      `;
+    }
+
+    openModal(`
+      <div class="modal-header">
+        <h3>👑 마실 관리자 센터 (kss_admin)</h3>
+        <button class="modal-close" data-close-modal type="button">✕</button>
+      </div>
+      <div class="admin-hub-summary">
+        <div class="admin-stat-chip"><span class="admin-stat-num">${sum.totalRooms || 0}</span><span class="admin-stat-label">개설된 방</span></div>
+        <div class="admin-stat-chip"><span class="admin-stat-num">${sum.activeRooms || 0}</span><span class="admin-stat-label">🟢 사용 중 방</span></div>
+        <div class="admin-stat-chip"><span class="admin-stat-num">${sum.totalOnlineUsers || 0}</span><span class="admin-stat-label">전체 접속자</span></div>
+        <div class="admin-stat-chip"><span class="admin-stat-num">${sum.unansweredOpinions || 0}</span><span class="admin-stat-label">⏳ 미답변 의견</span></div>
+      </div>
+      <div class="manual-tabs">
+        <button class="manual-tab-btn ${activeTab === 'rooms' ? 'active' : ''}" data-admin-tab="rooms" type="button">🌐 개설된 방 목록 (${rooms.length})</button>
+        <button class="manual-tab-btn ${activeTab === 'opinions' ? 'active' : ''}" data-admin-tab="opinions" type="button">💌 방별 의견 & 답변 (${opinions.length}${sum.unansweredOpinions > 0 ? ` · 미답변 ${sum.unansweredOpinions}` : ''})</button>
+      </div>
+      ${bodyHtml}
+    `, { wide: true });
+    state.adminHubModalOpen = true;
+
+    modalSheet.querySelectorAll('[data-admin-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.adminHubTab = btn.dataset.adminTab;
+        state.adminReplyingOpinionId = null;
+        renderAdminHubModal(state.adminHubData || data);
+      });
+    });
+
+    const onlineOnlyChk = document.getElementById('chkAdminOnlineOnly');
+    if (onlineOnlyChk) {
+      onlineOnlyChk.addEventListener('change', () => {
+        state.adminHubOnlineOnly = onlineOnlyChk.checked;
+        renderAdminHubModal(state.adminHubData || data);
+      });
+    }
+
+    const refreshBtn = document.getElementById('btnAdminRefreshHub');
+    if (refreshBtn) {
+      refreshBtn.addEventListener('click', () => {
+        state.socket.emit('admin:hub_get', { openModal: true, initialTab: state.adminHubTab });
+      });
+    }
+
+    modalSheet.querySelectorAll('[data-admin-join-ch]').forEach((btn) => {
+      btn.addEventListener('click', () => switchStandaloneChannel(btn.dataset.adminJoinCh));
+    });
+
+    modalSheet.querySelectorAll('[data-admin-filter-op]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.adminHubChannelFilter = btn.dataset.adminFilterOp || 'all';
+        state.adminHubStatusFilter = 'all';
+        state.adminHubTab = 'opinions';
+        renderAdminHubModal(state.adminHubData || data);
+      });
+    });
+
+    const chSel = document.getElementById('selAdminChannelFilter');
+    if (chSel) {
+      chSel.addEventListener('change', () => {
+        state.adminHubChannelFilter = chSel.value || 'all';
+        renderAdminHubModal(state.adminHubData || data);
+      });
+    }
+
+    modalSheet.querySelectorAll('[data-op-status]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.adminHubStatusFilter = btn.dataset.opStatus || 'all';
+        renderAdminHubModal(state.adminHubData || data);
+      });
+    });
+
+    modalSheet.querySelectorAll('[data-admin-open-reply]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.adminReplyingOpinionId = btn.dataset.adminOpenReply;
+        renderAdminHubModal(state.adminHubData || data);
+      });
+    });
+
+    modalSheet.querySelectorAll('[data-admin-cancel-reply]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.adminReplyingOpinionId = null;
+        renderAdminHubModal(state.adminHubData || data);
+      });
+    });
+
+    modalSheet.querySelectorAll('[data-admin-reply-form]').forEach((form) => {
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const opId = form.dataset.adminReplyForm;
+        const replyContent = (form.querySelector('[name="replyContent"]').value || '').trim();
+        if (!replyContent) return;
+        state.adminReplyingOpinionId = null;
+        state.socket.emit('admin:opinion_reply', { opinionId: opId, content: replyContent });
+      });
+    });
+
+    modalSheet.querySelectorAll('[data-admin-del-op]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (!window.confirm('이 의견을 삭제할까요?')) return;
+        state.socket.emit('admin:opinion_delete', { opinionId: btn.dataset.adminDelOp });
+      });
+    });
+
+    const opForm = document.getElementById('adminOpinionForm');
+    if (opForm) {
+      opForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const title = (document.getElementById('adminOpTitle').value || '').trim();
+        const content = (document.getElementById('adminOpContent').value || '').trim();
+        if (!content) return;
+        state.socket.emit('admin:opinion_add', { title, content });
+      });
+    }
   }
 
   function openDrivingPracticeModal() {
@@ -2432,7 +2888,8 @@
       arcade: '🕹️ 마실 오락실',
       music_room: '🎵 마실 음악방',
       library: '📚 마실 도서관',
-      tarot_house: '🔮 달빛 타로의 집'
+      tarot_house: '🔮 달빛 타로의 집',
+      admin_room: '👑 마실 관리자 방'
     };
     const itemsHtml = state.onlineUsers.map((u) => {
       const isMe = u.id === state.user.id;
@@ -3308,6 +3765,8 @@
               best = { type: 'tarot_table', objectId: obj.id, label: '🔮 신비한 타로점 보기' };
             } else if (obj.type === 'sleep_pod') {
               best = { type: 'sleep_pod', objectId: obj.id, label: '🌙 수면 음악 침대 이용' };
+            } else if (obj.type === 'admin_desk') {
+              best = { type: 'admin_desk', objectId: obj.id, label: '💌 관리자에게 한마디 / 관리실' };
             } else if (obj.type === 'room_manual') {
               best = { type: 'room_manual', objectId: obj.id, label: `📖 ${obj.label} 열기` };
             } else if (obj.type === 'guestbook') {
@@ -3422,6 +3881,7 @@
         state.pendingLibraryModal = false;
         state.pendingTarotModal = false;
         state.pendingSleepModal = false;
+        state.pendingAdminDesk = false;
         state.pendingManualTarget = null;
         state.pendingBoardModal = false;
         state.pendingGuestbookTarget = null;
@@ -3466,6 +3926,9 @@
           } else if (state.pendingSleepModal && state.roomId === 'sleep_room') {
             state.pendingSleepModal = false;
             openSleepRoomModal();
+          } else if (state.pendingAdminDesk && state.roomId === 'admin_room') {
+            state.pendingAdminDesk = false;
+            openAdminHubModal('opinions');
           } else if (state.pendingManualTarget) {
             const targetRoom = state.pendingManualTarget;
             state.pendingManualTarget = null;

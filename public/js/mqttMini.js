@@ -77,11 +77,12 @@ window.MasilMqttMini = (function () {
     return concatArrays([new Uint8Array([0x82, ...remLen]), varHeader, topicBytes, qos]);
   }
 
-  function buildPublishPacket(topic, message) {
+  function buildPublishPacket(topic, message, retain) {
     const topicBytes = packStr(topic);
     const msgBytes = encodeUtf8(message);
     const remLen = encodeRemainingLength(topicBytes.length + msgBytes.length);
-    return concatArrays([new Uint8Array([0x30, ...remLen]), topicBytes, msgBytes]);
+    const firstByte = retain ? 0x31 : 0x30;
+    return concatArrays([new Uint8Array([firstByte, ...remLen]), topicBytes, msgBytes]);
   }
 
   function buildPingPacket() {
@@ -273,10 +274,11 @@ window.MasilMqttMini = (function () {
         if (!topics.includes(topic)) topics.push(topic);
         sendSubscribe(topic);
       },
-      publish(topic, message) {
+      publish(topic, message, options) {
         if (!ws || ws.readyState !== 1 || !connected) return false;
+        const retain = Boolean(options && options.retain);
         try {
-          ws.send(buildPublishPacket(topic, message));
+          ws.send(buildPublishPacket(topic, message, retain));
           return true;
         } catch (_) {
           return false;

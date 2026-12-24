@@ -18,14 +18,15 @@ const TOWN_CONFIG = {
     height: 400,
     fountain: { x: 900, y: 650, radius: 52 }
   },
-  // 마을 공용 건물 (도서관, 운전교습소, 수면방, 오락실, 음악방, 달빛 타로의 집)
+  // 마을 공용 건물 (도서관, 운전교습소, 수면방, 오락실, 음악방, 달빛 타로의 집, 관리자 방)
   buildings: [
     { id: 'library', type: 'library', label: '마실 도서관', x: 90, y: 470, width: 185, height: 155, doorX: 182, doorY: 652 },
     { id: 'driving_school', type: 'driving_school', label: '마실 운전교습소', x: 380, y: 470, width: 185, height: 155, doorX: 472, doorY: 652 },
     { id: 'sleep_room', type: 'sleep_room', label: '마실 수면방', x: 382, y: 822, width: 175, height: 130, doorX: 470, doorY: 970 },
     { id: 'arcade', type: 'arcade', label: '마실 오락실', x: 1215, y: 460, width: 175, height: 145, doorX: 1302, doorY: 632 },
     { id: 'music_room', type: 'music_room', label: '마실 음악방', x: 1215, y: 710, width: 175, height: 145, doorX: 1302, doorY: 882 },
-    { id: 'tarot_house', type: 'tarot_house', label: '달빛 타로의 집', x: 1500, y: 455, width: 180, height: 150, doorX: 1590, doorY: 632 }
+    { id: 'tarot_house', type: 'tarot_house', label: '달빛 타로의 집', x: 1500, y: 455, width: 180, height: 150, doorX: 1590, doorY: 632 },
+    { id: 'admin_room', type: 'admin_room', label: '마실 관리자 방', x: 1500, y: 710, width: 180, height: 145, doorX: 1590, doorY: 882 }
   ],
   // 공용 상호작용 오브젝트
   objects: [
@@ -196,13 +197,30 @@ const SLEEP_ROOM_INTERIOR = {
   ]
 };
 
+const ADMIN_ROOM_INTERIOR = {
+  width: 760,
+  height: 560,
+  walkBounds: { minX: 64, maxX: 696, minY: 108, maxY: 504 },
+  spawnX: 380,
+  spawnY: 410,
+  exitDoor: { x: 380, y: 512, radius: 68 },
+  objects: [
+    { id: 'admin_desk_main', type: 'admin_desk', label: '관리자 의견함 & 운영 데스크', x: 380, y: 235, interactRadius: 96 },
+    { id: 'admin_chair_l', type: 'chair', label: '민원 상담 의자 (좌)', x: 205, y: 295, interactRadius: 60 },
+    { id: 'admin_chair_r', type: 'chair', label: '민원 상담 의자 (우)', x: 555, y: 295, interactRadius: 60 },
+    { id: 'manual_admin_room', type: 'room_manual', label: '관리자 방 사용설명서', x: 115, y: 410, interactRadius: 72 },
+    { id: 'guestbook_admin_room', type: 'guestbook', label: '관리자 방 방명록', x: 645, y: 410, interactRadius: 72 }
+  ]
+};
+
 const PUBLIC_INTERIORS = {
   library: LIBRARY_INTERIOR,
   driving_school: DRIVING_SCHOOL_INTERIOR,
   sleep_room: SLEEP_ROOM_INTERIOR,
   arcade: ARCADE_INTERIOR,
   music_room: MUSIC_ROOM_INTERIOR,
-  tarot_house: TAROT_HOUSE_INTERIOR
+  tarot_house: TAROT_HOUSE_INTERIOR,
+  admin_room: ADMIN_ROOM_INTERIOR
 };
 
 const ROOF_PALETTE = [
@@ -223,10 +241,8 @@ function getLotByIndex(lotIndex) {
     return BASE_HOUSE_LOTS[safeIndex];
   }
   const extraIdx = safeIndex - BASE_HOUSE_LOTS.length;
-  const col = extraIdx % 2;
-  const row = Math.floor(extraIdx / 2);
-  const x = col === 0 ? 90 : 1490;
-  const y = 735 + (row % 2) * 110;
+  const x = 90;
+  const y = 735 + (extraIdx % 2) * 110;
   return {
     lotIndex: safeIndex,
     address: `마실길 ${301 + extraIdx}호`,
@@ -281,6 +297,7 @@ module.exports = {
   TAROT_HOUSE_URL,
   SLEEP_ROOM_INTERIOR,
   SLEEP_ROOM_URL,
+  ADMIN_ROOM_INTERIOR,
   MUSIC_REPO_CONFIG,
   PUBLIC_INTERIORS,
   ROOF_PALETTE,

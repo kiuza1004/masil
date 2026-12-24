@@ -455,6 +455,18 @@ html, body {
   color: #5c4410;
 }
 
+.icon-pill-btn.admin-hub-cta {
+  background: linear-gradient(135deg, #1d3557, #2b4c7e);
+  border-color: #f4d35e;
+  color: #fff9db;
+}
+
+.icon-pill-btn.admin-opinion-cta {
+  background: #d97706;
+  border-color: #b45309;
+  color: #fff;
+}
+
 .lib-cat-row {
   display: flex;
   gap: 6px;
@@ -1096,6 +1108,163 @@ html, body {
   font-size: 12px;
   line-height: 1.55;
   color: #5c4410;
+}
+
+/* ===== 관리자 센터 & 의견함 ===== */
+.admin-hub-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+@media (max-width: 520px) {
+  .admin-hub-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.admin-stat-chip {
+  background: #f2f5fa;
+  border: 1px solid #d4dfee;
+  border-radius: 11px;
+  padding: 7px 9px;
+  text-align: center;
+}
+
+.admin-stat-num {
+  display: block;
+  font-size: 16px;
+  font-weight: 800;
+  color: #1d3557;
+}
+
+.admin-stat-label {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.admin-filter-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.admin-hub-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: min(52dvh, 410px);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding-right: 2px;
+}
+
+.admin-room-card {
+  background: #fafbfe;
+  border: 1px solid #d4dfee;
+  border-left: 4px solid #adb5bd;
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.admin-room-card.online {
+  border-left-color: #2b8a3e;
+  background: #f5fbf6;
+}
+
+.admin-room-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.admin-channel-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #1d3557;
+  color: #fff9db;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.admin-status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.admin-status-pill.live {
+  background: #d3f9d8;
+  color: #1b5e20;
+}
+
+.admin-status-pill.idle {
+  background: #e9ecef;
+  color: #495057;
+}
+
+.admin-status-pill.pending {
+  background: #fff3bf;
+  color: #8f5c00;
+}
+
+.admin-status-pill.done {
+  background: #d3f9d8;
+  color: #1b5e20;
+}
+
+.admin-opinion-card {
+  background: #fffdf8;
+  border: 1px solid #e6d7b9;
+  border-left: 4px solid #d97706;
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.admin-opinion-card.replied {
+  border-left-color: #1d3557;
+}
+
+.admin-reply-box {
+  background: #eef4fc;
+  border: 1px solid #c5d8f1;
+  border-radius: 10px;
+  padding: 8px 10px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: #162b47;
+}
+
+.admin-reply-head {
+  font-size: 11px;
+  font-weight: 800;
+  color: #1d3557;
+  margin-bottom: 3px;
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
 }
 
 /* 우측 상단 보조 버튼 (집 나가기 / 내 집 가기 / 집 설정) */

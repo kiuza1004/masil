@@ -18,12 +18,17 @@ window.MasilStandalone = (function () {
 
   const musicStats = window.MasilMusicStats;
   const communityStore = window.MasilCommunityStore;
+  const adminHubStore = window.MasilAdminHub;
   const ADMIN_ID = (musicStats && musicStats.ADMIN_ID) || 'kss_admin';
 
   const DB_KEY = 'masil_standalone_db_v2';
   const SESSIONS_KEY = 'masil_standalone_sessions_v2';
   const LEDGER_PREFIX = 'masil_music_ledger_v1_';
   const COMMUNITY_PREFIX = 'masil_community_v1_';
+  const ADMIN_HUB_KEY = 'masil_admin_hub_v1';
+  const GLOBAL_HUB_EVENT_TOPIC = 'masil/v2/_global/hub_events';
+  const GLOBAL_ROOM_PREFIX = 'masil/v2/_global/rooms/';
+  const GLOBAL_OPINION_PREFIX = 'masil/v2/_global/opinions/';
   const BROKER_URLS = [
     'wss://broker.emqx.io:8084/mqtt',
     'wss://broker.hivemq.com:8884/mqtt'
@@ -156,6 +161,21 @@ window.MasilStandalone = (function () {
     } catch (_) { /* ignore */ }
   }
 
+  function loadAdminHub() {
+    if (!adminHubStore) return { rooms: {}, opinions: {}, opinionTombstones: {} };
+    try {
+      const raw = localStorage.getItem(ADMIN_HUB_KEY);
+      if (raw) return adminHubStore.cloneHub(JSON.parse(raw));
+    } catch (_) { /* ignore */ }
+    return adminHubStore.createEmptyHub();
+  }
+
+  function saveAdminHub(hub) {
+    try {
+      localStorage.setItem(ADMIN_HUB_KEY, JSON.stringify(hub));
+    } catch (_) { /* ignore */ }
+  }
+
   function saveDb(db) {
     localStorage.setItem(DB_KEY, JSON.stringify(db));
   }
@@ -177,7 +197,8 @@ window.MasilStandalone = (function () {
   }
 
   function sanitizeChannel(raw) {
-    const clean = String(raw || 'masil-main').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+    const val = (raw && typeof raw === 'object') ? raw.channel : raw;
+    const clean = String(val || 'masil-main').trim().toLowerCase().replace(/[^a-z0-9가-힣_-]/g, '').slice(0, 20);
     return clean || 'masil-main';
   }
 
@@ -326,6 +347,9 @@ window.MasilStandalone = (function () {
     const bc = typeof BroadcastChannel !== 'undefined'
       ? new BroadcastChannel(`masil_bc_${channelName}`)
       : null;
+    const globalBc = typeof BroadcastChannel !== 'undefined'
+      ? new BroadcastChannel('masil_global_admin_hub_v1')
+      : null;
 
     let seq = 0;
     let mqttClient = null;
@@ -333,7 +357,145 @@ window.MasilStandalone = (function () {
     const townMusic = { rev: 0, current: null, queue: [] };
     const musicLedger = loadMusicLedger(channelName);
     const communityLedger = loadCommunityLedger(channelName);
+    const adminHub = loadAdminHub();
+    const isAdminSelf = Boolean(selfUser && (selfUser.role === 'admin' || selfUser.id === ADMIN_ID));
     let lastCommunitySyncSentAt = 0;
+    let lastGlobalSyncReqAt = 0;
+    let lastGlobalRoomPublishAt = 0;
+
+    function emitAdminHubState(opts) {
+      if (!adminHubStore) return;
+      const view = adminHubStore.getDashboardView(adminHub, selfState.id, channelName);
+      fire('admin:hub_state', {
+        ...view,
+        openModal: Boolean(opts && opts.openModal),
+        initialTab: opts && opts.initialTab,
+        isPush: !Boolean(opts && opts.openModal)
+      });
+    }
+
+    function postGlobal(type, data) {
+      seq += 1;
+      const envelope = {
+        msgId: `g:${tabId}:${seq}`,
+        fromTab: tabId,
+        fromId: selfState.id,
+        channel: channelName,
+        type,
+        data
+      };
+      if (globalBc) {
+        try { globalBc.postMessage(envelope); } catch (_) { /* ignore */ }
+      }
+      if (mqttClient) {
+        mqttClient.publish(GLOBAL_HUB_EVENT_TOPIC, JSON.stringify(envelope));
+      }
+    }
+
+    function publishRoomPresenceToHub(isLeaving) {
+      if (!adminHubStore || !selfUser) return;
+      const now = Date.now();
+      const activeUsers = [];
+      if (!isLeaving) {
+        activeUsers.push({
+          id: selfState.id,
+          nickname: selfState.nickname,
+          roomId: selfState.roomId || 'town',
+          lastSeenAt: now
+        });
+      }
+      for (const p of peers.values()) {
+        if (p && p.id && p.id !== selfState.id) {
+          activeUsers.push({
+            id: p.id,
+            nickname: p.nickname,
+            roomId: p.roomId || 'town',
+            lastSeenAt: p.lastSeen || now
+          });
+        }
+      }
+      let roomRec = null;
+      if (isLeaving) {
+        roomRec = adminHubStore.removeRoomUser(adminHub, channelName, selfState.id, now);
+      } else {
+        roomRec = adminHubStore.recordRoomPresence(adminHub, {
+          channel: channelName,
+          activeUsers,
+          houses: getMergedHouses()
+        }, now);
+      }
+      if (!roomRec) return;
+      saveAdminHub(adminHub);
+      if (mqttClient) {
+        mqttClient.publish(`${GLOBAL_ROOM_PREFIX}${channelName}`, JSON.stringify(roomRec), { retain: true });
+      }
+      postGlobal('room_presence', { room: roomRec });
+      if (isAdminSelf) emitAdminHubState({ openModal: false });
+    }
+
+    function handleGlobalIncoming(topic, payload) {
+      if (!adminHubStore || !payload || typeof payload !== 'object') return;
+      let changed = false;
+
+      if (topic && topic.startsWith(GLOBAL_ROOM_PREFIX)) {
+        if (adminHubStore.mergeRoomRecord(adminHub, payload)) changed = true;
+      } else if (topic && topic.startsWith(GLOBAL_OPINION_PREFIX)) {
+        if (payload.deleted && payload.id && adminHubStore.isAdminUserId(payload.deletedBy)) {
+          if (adminHubStore.mergeOpinionRecord(adminHub, { id: payload.id }, payload.deletedAt)) changed = true;
+        } else if (payload.id) {
+          if (adminHubStore.mergeOpinionRecord(adminHub, payload)) changed = true;
+        }
+      } else {
+        // GLOBAL_HUB_EVENT_TOPIC or globalBc envelope
+        if (payload.fromTab && payload.fromTab === tabId) return;
+        if (payload.msgId) {
+          if (seenMsgs.has(payload.msgId)) return;
+          seenMsgs.add(payload.msgId);
+        }
+        const evType = payload.type;
+        const data = payload.data || {};
+        if (evType === 'room_presence' && data.room) {
+          if (adminHubStore.mergeRoomRecord(adminHub, data.room)) changed = true;
+        } else if (evType === 'opinion_upsert' && data.opinion) {
+          const prev = adminHub.opinions && adminHub.opinions[data.opinion.id];
+          const hadReply = Boolean(prev && prev.reply);
+          // 답변/수정이 관리자 권한이 아닌 출처로 위조된 경우 차단
+          if (data.opinion.reply && !adminHubStore.isAdminUserId(payload.fromId)) {
+            const sanitizedOp = { ...data.opinion, reply: prev ? prev.reply : null };
+            if (adminHubStore.mergeOpinionRecord(adminHub, sanitizedOp)) changed = true;
+          } else if (adminHubStore.mergeOpinionRecord(adminHub, data.opinion)) {
+            changed = true;
+            if (!prev && isAdminSelf && data.opinion.authorId !== selfState.id) {
+              fire('notice', {
+                message: `💌 [${data.opinion.channel}] 방에서 ${data.opinion.authorName}님이 관리자 의견을 남겼습니다.`
+              });
+            } else if (!hadReply && data.opinion.reply && data.opinion.authorId === selfState.id) {
+              fire('notice', {
+                message: '👑 관리자가 남기신 의견에 답변을 등록했습니다! 관리자 방에서 확인해 보세요.'
+              });
+            }
+          }
+        } else if (evType === 'opinion_delete' && data.id) {
+          if (adminHubStore.isAdminUserId(payload.fromId)) {
+            if (adminHubStore.mergeOpinionRecord(adminHub, { id: data.id }, data.deletedAt || Date.now())) {
+              changed = true;
+            }
+          }
+        } else if (evType === 'hub_sync_req') {
+          if (Date.now() - lastGlobalSyncReqAt > 1500) {
+            lastGlobalSyncReqAt = Date.now();
+            postGlobal('hub_sync', { hub: adminHubStore.cloneHub(adminHub) });
+          }
+        } else if (evType === 'hub_sync' && data.hub) {
+          if (adminHubStore.mergeHub(adminHub, data.hub)) changed = true;
+        }
+      }
+
+      if (changed) {
+        saveAdminHub(adminHub);
+        emitAdminHubState({ openModal: false });
+      }
+    }
 
     function emitTownBoardPush() {
       if (!communityStore) return;
@@ -796,6 +958,7 @@ window.MasilStandalone = (function () {
       });
       if (!skipBroadcast) {
         post('room_change', { player: { ...selfState }, house: getSelfHouseMeta() });
+        publishRoomPresenceToHub(false);
       }
       emitOnline();
     }
@@ -845,7 +1008,9 @@ window.MasilStandalone = (function () {
                     ? '마실 도서관'
                     : (pData.roomId === 'tarot_house'
                       ? '달빛 타로의 집'
-                      : (pData.roomId === 'sleep_room' ? '마실 수면방' : '개인 주택'))))));
+                      : (pData.roomId === 'sleep_room'
+                        ? '마실 수면방'
+                        : (pData.roomId === 'admin_room' ? '마실 관리자 방' : '개인 주택')))))));
           fire('chat:message', {
             id: `sys-join-${now}-${pData.id}`,
             kind: 'system',
@@ -1214,19 +1379,33 @@ window.MasilStandalone = (function () {
     if (bc) {
       bc.onmessage = (e) => handleIncoming(e.data);
     }
+    if (globalBc) {
+      globalBc.onmessage = (e) => handleGlobalIncoming(GLOBAL_HUB_EVENT_TOPIC, e.data);
+    }
 
     if (window.MasilMqttMini) {
+      const subTopics = [mqttTopic, GLOBAL_HUB_EVENT_TOPIC, `${GLOBAL_OPINION_PREFIX}+`];
+      if (isAdminSelf) {
+        subTopics.push(`${GLOBAL_ROOM_PREFIX}+`);
+      }
       mqttClient = window.MasilMqttMini.connect(BROKER_URLS, {
-        topics: [mqttTopic],
+        topics: subTopics,
         onStatus(status, url) {
           fire('transport:status', { status, url, channel: channelName });
           if (status === 'connected' && !closed) {
             post('hello', { player: { ...selfState }, house: getSelfHouseMeta() });
+            publishRoomPresenceToHub(false);
+            postGlobal('hub_sync_req', {});
           }
         },
-        onMessage(_topic, payload) {
+        onMessage(topic, payload) {
           try {
-            handleIncoming(JSON.parse(payload));
+            const parsed = JSON.parse(payload);
+            if (topic && topic.startsWith('masil/v2/_global/')) {
+              handleGlobalIncoming(topic, parsed);
+            } else if (!topic || topic === mqttTopic) {
+              handleIncoming(parsed);
+            }
           } catch (_) { /* ignore malformed */ }
         }
       });
@@ -1239,6 +1418,10 @@ window.MasilStandalone = (function () {
         house: getSelfHouseMeta(),
         townMusic: (townMusic.current || townMusic.queue.length > 0) ? serializeTownMusicSync(false) : null
       });
+      if (Date.now() - lastGlobalRoomPublishAt >= 10000) {
+        lastGlobalRoomPublishAt = Date.now();
+        publishRoomPresenceToHub(false);
+      }
 
       // 18초 이상 응답 없는 상대 정리
       const cutoff = Date.now() - 18000;
@@ -1273,10 +1456,15 @@ window.MasilStandalone = (function () {
       if (closed) return;
       enterRoom(`house:${selfState.id}`, HOUSE_INTERIOR.spawnX, HOUSE_INTERIOR.spawnY, true);
       emitMusicLedger();
+      publishRoomPresenceToHub(false);
+      emitAdminHubState({ openModal: false });
       post('hello', { player: { ...selfState }, house: getSelfHouseMeta() });
     }, 20);
 
-    const onUnload = () => post('bye', {});
+    const onUnload = () => {
+      publishRoomPresenceToHub(true);
+      post('bye', {});
+    };
     window.addEventListener('beforeunload', onUnload);
     window.addEventListener('pagehide', onUnload);
 
@@ -1865,15 +2053,77 @@ window.MasilStandalone = (function () {
             message: `🗑️ 관리자가 [${deleted.title}] 곡을 음악방에서 삭제했습니다.`,
             timestamp: Date.now()
           });
+        } else if (ev === 'admin:hub_get') {
+          if (!adminHubStore) return;
+          publishRoomPresenceToHub(false);
+          postGlobal('hub_sync_req', {});
+          emitAdminHubState({
+            openModal: Boolean(payload && payload.openModal),
+            initialTab: payload && payload.initialTab
+          });
+        } else if (ev === 'admin:opinion_add') {
+          if (!adminHubStore || !payload) return;
+          const res = adminHubStore.addOpinion(adminHub, {
+            title: payload.title,
+            content: payload.content,
+            channel: channelName,
+            sourceRoomId: selfState.roomId || 'admin_room',
+            authorId: selfState.id,
+            authorName: selfState.nickname
+          });
+          if (res.error) {
+            fire('notice', { message: res.error });
+            return;
+          }
+          saveAdminHub(adminHub);
+          if (mqttClient) {
+            mqttClient.publish(`${GLOBAL_OPINION_PREFIX}${res.opinion.id}`, JSON.stringify(res.opinion), { retain: true });
+          }
+          postGlobal('opinion_upsert', { opinion: res.opinion });
+          emitAdminHubState({ openModal: true, initialTab: 'opinions' });
+          fire('notice', { message: '💌 관리자에게 의견이 전달되었습니다!' });
+        } else if (ev === 'admin:opinion_reply') {
+          if (!adminHubStore || !payload) return;
+          const res = adminHubStore.replyOpinion(adminHub, selfState.id, selfState.nickname, payload.opinionId, payload.content);
+          if (res.error) {
+            fire('notice', { message: res.error });
+            return;
+          }
+          saveAdminHub(adminHub);
+          if (mqttClient) {
+            mqttClient.publish(`${GLOBAL_OPINION_PREFIX}${res.opinion.id}`, JSON.stringify(res.opinion), { retain: true });
+          }
+          postGlobal('opinion_upsert', { opinion: res.opinion });
+          emitAdminHubState({ openModal: true, initialTab: 'opinions' });
+          fire('notice', { message: '✅ 관리자 답변이 등록되었습니다.' });
+        } else if (ev === 'admin:opinion_delete') {
+          if (!adminHubStore || !payload) return;
+          const res = adminHubStore.deleteOpinion(adminHub, selfState.id, payload.opinionId);
+          if (res.error) {
+            fire('notice', { message: res.error });
+            return;
+          }
+          saveAdminHub(adminHub);
+          if (mqttClient) {
+            mqttClient.publish(
+              `${GLOBAL_OPINION_PREFIX}${res.id}`,
+              JSON.stringify({ id: res.id, deleted: true, deletedAt: res.deletedAt, deletedBy: ADMIN_ID }),
+              { retain: true }
+            );
+          }
+          postGlobal('opinion_delete', { id: res.id, deletedAt: res.deletedAt });
+          emitAdminHubState({ openModal: true, initialTab: 'opinions' });
         }
       },
       disconnect() {
         closed = true;
         clearInterval(heartbeatTimer);
+        publishRoomPresenceToHub(true);
         post('bye', {});
         window.removeEventListener('beforeunload', onUnload);
         window.removeEventListener('pagehide', onUnload);
         if (bc) bc.close();
+        if (globalBc) globalBc.close();
         if (mqttClient) mqttClient.close();
       }
     };

@@ -13,6 +13,7 @@ window.MasilRenderer = (function () {
     LIBRARY_INTERIOR,
     TAROT_HOUSE_INTERIOR,
     SLEEP_ROOM_INTERIOR,
+    ADMIN_ROOM_INTERIOR,
     WALLPAPER_MAP,
     EMOTE_EMOJI
   } = window.MasilWorld;
@@ -530,6 +531,11 @@ window.MasilRenderer = (function () {
       if (b.type === 'sleep_room') {
         const isNear = state.activeAction && state.activeAction.buildingId === b.id;
         drawSleepRoomExterior(b, isNear, animTick);
+        return;
+      }
+      if (b.type === 'admin_room') {
+        const isNear = state.activeAction && state.activeAction.buildingId === b.id;
+        drawAdminRoomExterior(b, isNear, animTick);
         return;
       }
       // 마당/테라스 바닥
@@ -2131,6 +2137,226 @@ window.MasilRenderer = (function () {
       ctx.fillText('🚪 도시로 나가기', door.x, door.y);
     }
 
+    function drawAdminRoomExterior(b, highlight, animTick) {
+      // 격조 있는 관리실 석재 테라스 마당
+      ctx.fillStyle = '#ebe4d1';
+      roundRect(ctx, b.x - 14, b.y - 10, b.width + 28, b.height + 64, 16);
+      ctx.fill();
+      ctx.strokeStyle = '#c9a23f';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // 그림자 & 크림 석조 외벽
+      ctx.fillStyle = 'rgba(25, 35, 55, 0.2)';
+      roundRect(ctx, b.x + 8, b.y + 10, b.width, b.height, 12);
+      ctx.fill();
+
+      ctx.fillStyle = '#fcf9f0';
+      roundRect(ctx, b.x, b.y + 28, b.width, b.height - 28, 10);
+      ctx.fill();
+      ctx.strokeStyle = '#1d3557';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // 로열 네이비 & 골드 지붕 간판
+      ctx.fillStyle = '#1d3557';
+      roundRect(ctx, b.x - 6, b.y, b.width + 12, 46, 10);
+      ctx.fill();
+      ctx.strokeStyle = '#f4d35e';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = '#f4d35e';
+      ctx.fillRect(b.x + 4, b.y + 40, b.width - 8, 3);
+
+      ctx.fillStyle = '#fff9db';
+      ctx.font = 'bold 13px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('👑 마실 관리자 방', b.x + b.width / 2, b.y + 22);
+
+      // 주민 의견함 쇼윈도 & 출입문
+      ctx.fillStyle = '#dce8f7';
+      roundRect(ctx, b.x + 16, b.y + 60, 74, 48, 8);
+      ctx.fill();
+      ctx.strokeStyle = '#1d3557';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.fillStyle = '#1d3557';
+      ctx.font = 'bold 10px sans-serif';
+      ctx.fillText('💌 의견함', b.x + 53, b.y + 84);
+
+      ctx.fillStyle = '#8d5524';
+      roundRect(ctx, b.x + 110, b.y + 66, 48, 78, 8);
+      ctx.fill();
+      ctx.strokeStyle = '#f4d35e';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.fillStyle = '#f4d35e';
+      ctx.beginPath();
+      ctx.arc(b.x + 148, b.y + 106, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 지붕 위 떠다니는 왕관/편지 아이콘
+      const bob = Math.sin(animTick * 0.1) * 3.5;
+      ctx.fillStyle = '#d97706';
+      ctx.font = 'bold 13px sans-serif';
+      ctx.fillText('👑 💌', b.x + b.width / 2, b.y - 14 + bob);
+
+      // 입구 표지판
+      ctx.fillStyle = '#1d3557';
+      roundRect(ctx, b.doorX - 56, b.doorY - 12, 112, 22, 11);
+      ctx.fill();
+      ctx.strokeStyle = '#f4d35e';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.fillStyle = '#fff9db';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.fillText('👑 관리자 방 입구', b.doorX, b.doorY);
+
+      if (highlight) {
+        ctx.strokeStyle = '#f4d35e';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(b.doorX, b.doorY, 28, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+
+    function drawAdminRoomInterior(state, animTick) {
+      const w = ADMIN_ROOM_INTERIOR.width;
+      const h = ADMIN_ROOM_INTERIOR.height;
+
+      // 바깥 잔디 & 테라스
+      ctx.fillStyle = '#cfe4c2';
+      ctx.fillRect(-700, -700, w + 1400, h + 1400);
+      ctx.fillStyle = '#ebe4d1';
+      ctx.fillRect(-700, h + 28, w + 1400, 120);
+
+      // 실내 따뜻한 호두나무 마루
+      ctx.fillStyle = '#dfd3c3';
+      roundRect(ctx, 24, 24, w - 48, h - 48, 18);
+      ctx.fill();
+
+      // 중앙 네이비·골드 오피스 카펫
+      ctx.fillStyle = '#1d3557';
+      roundRect(ctx, 88, 146, w - 176, h - 216, 20);
+      ctx.fill();
+      ctx.strokeStyle = '#f4d35e';
+      ctx.lineWidth = 2.5;
+      roundRect(ctx, 102, 160, w - 204, h - 244, 16);
+      ctx.stroke();
+
+      // 북쪽 벽 & 상단 배너
+      ctx.fillStyle = '#f4efe4';
+      roundRect(ctx, 24, 24, w - 48, 88, 14);
+      ctx.fill();
+      ctx.strokeStyle = '#1d3557';
+      ctx.lineWidth = 5;
+      roundRect(ctx, 24, 24, w - 48, h - 48, 18);
+      ctx.stroke();
+
+      ctx.fillStyle = '#1d3557';
+      roundRect(ctx, 185, 38, 390, 48, 12);
+      ctx.fill();
+      ctx.strokeStyle = '#f4d35e';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = '#fff9db';
+      ctx.font = 'bold 14px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('👑 마실 관리자 방 · 의견함 & 운영실', 380, 62);
+
+      // 좌우 민원 상담 의자
+      for (const chair of ADMIN_ROOM_INTERIOR.objects.filter((o) => o.type === 'chair')) {
+        ctx.fillStyle = '#457b9d';
+        roundRect(ctx, chair.x - 34, chair.y - 18, 68, 36, 10);
+        ctx.fill();
+        ctx.strokeStyle = '#f4d35e';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.fillStyle = '#1d3557';
+        roundRect(ctx, chair.x - 34, chair.y - 24, 68, 12, 6);
+        ctx.fill();
+      }
+
+      // 중앙 관리자 의견함 & 운영 데스크 (380, 235)
+      const desk = ADMIN_ROOM_INTERIOR.objects.find((o) => o.type === 'admin_desk');
+      if (desk) {
+        const isNear = state.activeAction && state.activeAction.objectId === desk.id;
+        const pulse = Math.sin(animTick * 0.11) * 3;
+
+        ctx.fillStyle = isNear ? 'rgba(244, 211, 94, 0.34)' : 'rgba(255, 255, 255, 0.14)';
+        roundRect(ctx, desk.x - 102, desk.y - 72, 204, 140, 20);
+        ctx.fill();
+
+        // 원목 행정 데스크 본체
+        ctx.fillStyle = '#5c3d2e';
+        roundRect(ctx, desk.x - 76, desk.y - 44, 152, 86, 12);
+        ctx.fill();
+        ctx.strokeStyle = '#f4d35e';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+
+        // 왼쪽: 관리자 현황 모니터
+        ctx.fillStyle = '#0f172a';
+        roundRect(ctx, desk.x - 58, desk.y - 32, 56, 38, 6);
+        ctx.fill();
+        ctx.fillStyle = '#38bdf8';
+        roundRect(ctx, desk.x - 53, desk.y - 27, 46, 26, 4);
+        ctx.fill();
+        ctx.fillStyle = '#0f172a';
+        ctx.font = 'bold 9px sans-serif';
+        ctx.fillText('ROOMS', desk.x - 30, desk.y - 14);
+
+        // 오른쪽: 황금빛 주민 의견함 우체통
+        ctx.fillStyle = '#d97706';
+        roundRect(ctx, desk.x + 12, desk.y - 32, 46, 44, 8);
+        ctx.fill();
+        ctx.fillStyle = '#fff9db';
+        roundRect(ctx, desk.x + 20, desk.y - 20, 30, 18, 3);
+        ctx.fill();
+        ctx.strokeStyle = '#92400e';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(desk.x + 20, desk.y - 20);
+        ctx.lineTo(desk.x + 35, desk.y - 10);
+        ctx.lineTo(desk.x + 50, desk.y - 20);
+        ctx.stroke();
+
+        // 상단 안내 배지
+        ctx.fillStyle = '#f4d35e';
+        roundRect(ctx, desk.x - 94, desk.y - 84 + pulse * 0.4, 188, 24, 12);
+        ctx.fill();
+        ctx.fillStyle = '#1d3557';
+        ctx.font = 'bold 11px sans-serif';
+        ctx.fillText('💌 관리자에게 한마디 (탭)', desk.x, desk.y - 72 + pulse * 0.4);
+
+        if (isNear) {
+          ctx.strokeStyle = '#f4d35e';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(desk.x, desk.y, 82, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+
+      drawRoomManualStand(ADMIN_ROOM_INTERIOR, state, animTick);
+      drawFacilityGuestbook(ADMIN_ROOM_INTERIOR, state, animTick);
+
+      // 출구 문
+      const door = ADMIN_ROOM_INTERIOR.exitDoor;
+      ctx.fillStyle = '#1d3557';
+      roundRect(ctx, door.x - 66, door.y - 20, 132, 40, 10);
+      ctx.fill();
+      ctx.strokeStyle = '#f4d35e';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 12px sans-serif';
+      ctx.fillText('🚪 도시로 나가기', door.x, door.y);
+    }
+
     function drawMinimap(state, vw) {
       if (state.roomId !== 'town') return;
       const mw = 108;
@@ -2167,6 +2393,7 @@ window.MasilRenderer = (function () {
         else if (b.type === 'library') ctx.fillStyle = '#2b6e4f';
         else if (b.type === 'tarot_house') ctx.fillStyle = '#7048e8';
         else if (b.type === 'sleep_room') ctx.fillStyle = '#4c6ef5';
+        else if (b.type === 'admin_room') ctx.fillStyle = '#d97706';
         else ctx.fillStyle = '#8c5a3c';
         ctx.fillRect(mx + b.x * sx, my + b.y * sy, Math.max(5, b.width * sx), Math.max(5, b.height * sy));
       }
@@ -2259,6 +2486,8 @@ window.MasilRenderer = (function () {
         drawTarotHouseInterior(state, animTick);
       } else if (state.roomId === 'sleep_room') {
         drawSleepRoomInterior(state, animTick);
+      } else if (state.roomId === 'admin_room') {
+        drawAdminRoomInterior(state, animTick);
       } else {
         drawHouseInterior(state, animTick);
       }
